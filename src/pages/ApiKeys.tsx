@@ -15,6 +15,7 @@ export function ApiKeysPage() {
   const [newCap, setNewCap] = useState('50');
   const [newDelivCap, setNewDelivCap] = useState('5');
   const [newExpiry, setNewExpiry] = useState('');
+  const [newRouterCombo, setNewRouterCombo] = useState('auto-failover');
 
   const filteredKeys = filter === 'all' ? virtualKeys : filter === 'active' ? virtualKeys.filter(k => k.isActive) : virtualKeys.filter(k => !k.isActive);
 
@@ -32,6 +33,8 @@ export function ApiKeysPage() {
       taskId: newTask,
       userId: newUser,
       allowedModels: [task.model],
+      allowedProtocols: ['openai', 'anthropic'],
+      preferredRouterCombo: newRouterCombo,
       rateLimitPerMin: parseInt(newRate),
       creditCap: parseInt(newCap),
       deliverableCap: parseInt(newDelivCap),
@@ -210,6 +213,19 @@ export function ApiKeysPage() {
             <Input label="Credit Cap" value={newCap} onChange={setNewCap} type="number" />
             <Input label="Deliverable Cap" value={newDelivCap} onChange={setNewDelivCap} type="number" />
           </div>
+          <Select
+            label="Router Combo (Routing Strategy)"
+            value={newRouterCombo}
+            onChange={setNewRouterCombo}
+            options={[
+              { value: 'auto-failover', label: '🔄 Auto-Failover (recommended)' },
+              { value: 'sub-first-claude', label: '🟠 Subscription-First Claude' },
+              { value: 'sub-first-gpt', label: '🟢 Subscription-First GPT' },
+              { value: 'qwen-low-cost', label: '🔵 Qwen Low-Cost' },
+              { value: 'cost-optimized', label: '💰 Cost-Optimized' },
+              { value: 'strict-byok', label: '🔑 Strict BYOK (API Key Only)' },
+            ]}
+          />
           <Input label="Expiration Date" value={newExpiry} onChange={setNewExpiry} type="date" />
           
           <div className="bg-amber-50 border border-amber-100 rounded-lg p-3">

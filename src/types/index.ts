@@ -41,6 +41,8 @@ export interface VirtualApiKey {
   taskId: string;
   userId: string;
   allowedModels: string[];
+  allowedProtocols: string[]; // ['openai', 'anthropic']
+  preferredRouterCombo: string; // e.g., 'sub-first-claude', 'qwen-low-cost', 'auto-failover'
   rateLimitPerMin: number;
   creditCap: number;
   creditUsed: number;

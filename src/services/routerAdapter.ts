@@ -10,9 +10,13 @@ export interface RouterAdapter {
   readonly name: string;
   readonly engineType: 'krouter' | 'ccswitch' | 'litellm' | 'direct';
   
-  // Core forwarding methods
+  // Core forwarding methods (non-streaming)
   forwardChatCompletion(request: ChatForwardRequest): Promise<ChatForwardResponse>;
   forwardAnthropicMessage(request: AnthropicForwardRequest): Promise<AnthropicForwardResponse>;
+  
+  // Streaming SSE support
+  forwardChatCompletionStream(request: ChatForwardRequest): AsyncGenerator<ChatStreamChunk>;
+  forwardAnthropicMessageStream(request: AnthropicForwardRequest): AsyncGenerator<AnthropicStreamChunk>;
   
   // Discovery & health
   listModels(combo: string): Promise<RouterModel[]>;
@@ -21,6 +25,32 @@ export interface RouterAdapter {
   
   // Telemetry
   getTelemetry(): Promise<RouterTelemetry>;
+}
+
+// --- Streaming Types ---
+export interface ChatStreamChunk {
+  id: string;
+  object: string;
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    delta: { role?: string; content?: string };
+    finish_reason: string | null;
+  }>;
+  _router?: {
+    engine: string;
+    combo_used: string;
+    account_tier: string;
+    cached_tokens: number;
+  };
+}
+
+export interface AnthropicStreamChunk {
+  type: string;
+  index?: number;
+  delta?: { type: string; text?: string };
+  usage?: { output_tokens: number };
 }
 
 // --- Request/Response Types ---
@@ -231,6 +261,31 @@ export class KRouterAdapter implements RouterAdapter {
     return urls[provider] || '';
   }
   
+  async *forwardChatCompletionStream(request: ChatForwardRequest): AsyncGenerator<ChatStreamChunk> {
+    // Simulated SSE streaming via kRouter
+    const id = `chatcmpl-${Math.random().toString(36).substring(2, 10)}`;
+    const words = ['Hello', ', ', 'I', ' am', ' routed', ' via', ' kRouter', ' with', ' streaming', '.'];
+    for (let i = 0; i < words.length; i++) {
+      yield {
+        id,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: request.model,
+        choices: [{ index: 0, delta: { content: words[i] }, finish_reason: i === words.length - 1 ? 'stop' : null }],
+        _router: { engine: 'krouter', combo_used: request._routerCombo, account_tier: 'oauth-sub', cached_tokens: 0 },
+      };
+    }
+  }
+  
+  async *forwardAnthropicMessageStream(request: AnthropicForwardRequest): AsyncGenerator<AnthropicStreamChunk> {
+    yield { type: 'message_start', delta: { type: 'text' } };
+    const words = ['Response', ' via', ' kRouter', ' streaming', ' Anthropic', ' protocol', '.'];
+    for (const word of words) {
+      yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } };
+    }
+    yield { type: 'message_stop', usage: { output_tokens: 35 } };
+  }
+
   async getTelemetry(): Promise<RouterTelemetry> {
     return {
       total_requests_24h: 1247,
@@ -331,6 +386,26 @@ export class CCSwitchAdapter implements RouterAdapter {
     return `${this.baseUrl}/auth/${provider}/login`;
   }
   
+  async *forwardChatCompletionStream(request: ChatForwardRequest): AsyncGenerator<ChatStreamChunk> {
+    const id = `chatcmpl-ccs-${Math.random().toString(36).substring(2, 10)}`;
+    const words = ['Hello', ' from', ' CC', ' Switch', ' streaming', '.'];
+    for (let i = 0; i < words.length; i++) {
+      yield {
+        id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: request.model,
+        choices: [{ index: 0, delta: { content: words[i] }, finish_reason: i === words.length - 1 ? 'stop' : null }],
+        _router: { engine: 'ccswitch', combo_used: request._routerCombo, account_tier: 'oauth-sub', cached_tokens: 0 },
+      };
+    }
+  }
+  
+  async *forwardAnthropicMessageStream(request: AnthropicForwardRequest): AsyncGenerator<AnthropicStreamChunk> {
+    yield { type: 'message_start' };
+    for (const word of ['CC', ' Switch', ' Anthropic', ' stream', '.']) {
+      yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } };
+    }
+    yield { type: 'message_stop', usage: { output_tokens: 25 } };
+  }
+
   async getTelemetry(): Promise<RouterTelemetry> {
     return {
       total_requests_24h: 892,
@@ -389,6 +464,17 @@ export class DirectFallbackAdapter implements RouterAdapter {
     };
   }
   
+  async *forwardChatCompletionStream(request: ChatForwardRequest): AsyncGenerator<ChatStreamChunk> {
+    const id = `chatcmpl-direct-${Math.random().toString(36).substring(2, 10)}`;
+    yield { id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: request.model, choices: [{ index: 0, delta: { content: 'Direct response.' }, finish_reason: 'stop' }], _router: { engine: 'direct', combo_used: 'none', account_tier: 'byok-api', cached_tokens: 0 } };
+  }
+  
+  async *forwardAnthropicMessageStream(request: AnthropicForwardRequest): AsyncGenerator<AnthropicStreamChunk> {
+    yield { type: 'message_start' };
+    yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Direct Anthropic.' } };
+    yield { type: 'message_stop', usage: { output_tokens: 10 } };
+  }
+
   async listModels(): Promise<RouterModel[]> { return []; }
   async getAccountHealth(): Promise<AccountHealth[]> { return []; }
   async getOAuthLoginUrl(): Promise<string> { return ''; }
