@@ -370,6 +370,68 @@ async function dispatch(model, body, signal) {
   return { provider, openai: data };
 }
 
+// ---------------- video helpers (Dreamina / Seedance via MCP) ----------------
+function videoCredits(duration, resolution) {
+  const res = String(resolution).toLowerCase();
+  const perSec = res.includes('4k') ? 8 : res.includes('720') ? 2 : 3;
+  return Math.max(8, Math.round(duration * perSec));
+}
+function videoResponse(j) {
+  return { id: j.id, task_id: j.id, object: 'video', status: j.status, model: j.model, credits_reserved: j.credits_reserved, credits_spent: j.credits_spent, created_at: j.created_at };
+}
+async function getVideoProviderCreds(provider) {
+  const order = provider === 'dreamina' ? ['dreamina', 'seedance'] : ['seedance', 'dreamina'];
+  for (const p of order) {
+    const { rows } = await pool.query(`SELECT * FROM provider_accounts WHERE provider=$1::provider_type AND status='active'::session_status AND encrypted_credentials IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [p]);
+    const row = rows[0];
+    if (!row) continue;
+    const mcpUrl = row.config?.mcpUrl;
+    if (!mcpUrl) continue;
+    let token = '';
+    try { token = decryptSecret(row.encrypted_credentials, row.encryption_nonce); } catch { continue; }
+    return { provider: p, mcpUrl, token, config: row.config || {} };
+  }
+  throw Object.assign(new Error(`No ${provider} MCP provider connected. Connect Dreamina/Seedance in Admin Hub → Providers using MCP Login with an MCP server URL + token.`), { status: 503 });
+}
+async function mcpRpc(mcpUrl, token, method, params, sessionId, id = 1) {
+  const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(sessionId ? { 'mcp-session-id': sessionId } : {}) };
+  const resp = await fetch(mcpUrl, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) }), signal: AbortSignal.timeout(60000) });
+  const sid = resp.headers.get('mcp-session-id') || sessionId || '';
+  const text = await resp.text();
+  if (!resp.ok) throw new Error(`MCP ${method} failed (${resp.status}): ${text.slice(0, 300)}`);
+  let parsed = null;
+  if (text.trim().startsWith('{')) { try { parsed = JSON.parse(text); } catch {} }
+  if (!parsed) {
+    for (const line of text.split(/\r?\n/)) { if (line.startsWith('data:')) { try { const obj = JSON.parse(line.slice(5).trim()); if (obj && (obj.result !== undefined || obj.error !== undefined)) parsed = obj; } catch {} } }
+  }
+  if (!parsed) throw new Error(`MCP ${method} returned unparseable response`);
+  if (parsed.error) throw new Error(`MCP ${method} error: ${parsed.error.message || JSON.stringify(parsed.error).slice(0, 300)}`);
+  return { result: parsed.result, sessionId: sid };
+}
+async function submitVideoToMcp(creds, args) {
+  const init = await mcpRpc(creds.mcpUrl, creds.token, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'quantum-ai-hub', version: '1.0.0' } });
+  const sid = init.sessionId;
+  try { await mcpRpc(creds.mcpUrl, creds.token, 'notifications/initialized', undefined, sid); } catch {}
+  const tools = await mcpRpc(creds.mcpUrl, creds.token, 'tools/list', {}, sid, 2);
+  const list = Array.isArray(tools.result?.tools) ? tools.result.tools : [];
+  const tool = list.find((t) => /(create|generate|submit|make).*video/i.test(t.name)) || list.find((t) => /video|dreamina|seedance|generate|create/i.test(t.name)) || list[0];
+  if (!tool) throw Object.assign(new Error('MCP server exposes no tools to generate video'), { status: 502 });
+  const schemaProps = tool.inputSchema?.properties || {};
+  const toolArgs = {};
+  const pick = (names, value) => { const k = names.find((n) => schemaProps[n]); if (k) toolArgs[k] = value; };
+  if (Object.keys(schemaProps).length === 0) { Object.assign(toolArgs, args); }
+  else { pick(['prompt', 'text', 'description'], args.prompt); pick(['duration', 'duration_seconds', 'seconds'], args.duration); pick(['resolution', 'quality'], args.resolution); pick(['aspect_ratio', 'aspectRatio', 'ratio'], args.aspect_ratio); pick(['model', 'model_id'], args.model); pick(['job_id', 'idempotency_key'], args.job_id); }
+  const call = await mcpRpc(creds.mcpUrl, creds.token, 'tools/call', { name: tool.name, arguments: toolArgs }, sid, 3);
+  const r = call.result || {};
+  let data = r.structuredContent || null;
+  if (!data && Array.isArray(r.content)) {
+    for (const c of r.content) { if (c.type === 'text') { try { const parsed = JSON.parse(c.text); if (parsed && typeof parsed === 'object') { data = parsed; break; } } catch {} } }
+  }
+  if (r.isError) throw Object.assign(new Error(`MCP tool ${tool.name} failed: ${JSON.stringify(r.content || r).slice(0, 300)}`), { status: 502 });
+  const taskId = data?.task_id || data?.taskId || data?.id || data?.job_id || (typeof data?.data === 'string' ? data.data : undefined) || null;
+  return { taskId: taskId ? String(taskId) : `${creds.provider}-${args.job_id}`, meta: { tool: tool.name, result: data || r } };
+}
+
 // ---------------- /v1 gateway ----------------
 async function handleGateway(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { status: 'ok', service: 'quantum-gateway', time: new Date().toISOString() });
@@ -395,6 +457,89 @@ async function handleGateway(req, res, url) {
   }
 
   const endpoint = url.pathname;
+
+  // ---------------- video generation (/v1/videos) ----------------
+  if (endpoint === '/v1/videos' && req.method === 'POST') {
+    const body = await readBody(req);
+    const model = String(body.model || 'seedance-2.5');
+    if (!modelMatches(key.allowed_models, model)) return json(res, 403, { error: { message: `Model ${model} is not allowed for this key`, type: 'permission_error' } });
+    if (key.task_status !== 'active') return json(res, 402, { error: { message: `Task is ${key.task_status}`, type: 'insufficient_quota' } });
+    const prompt = String(body.prompt || '').trim();
+    if (!prompt) return json(res, 400, { error: { message: 'prompt is required', type: 'invalid_request_error' } });
+    const duration = Math.max(1, Number(body.duration || body.duration_seconds || 5));
+    const resolution = String(body.resolution || '1080p');
+    const aspectRatio = String(body.aspect_ratio || '9:16');
+    const idem = String(req.headers['idempotency-key'] || body.idempotency_key || crypto.randomUUID());
+    const existing = await pool.query('SELECT * FROM media_jobs WHERE idempotency_key=$1 AND virtual_key_id=$2 LIMIT 1', [idem, key.id]);
+    if (existing.rows[0]) return json(res, 202, videoResponse(existing.rows[0]));
+    if (key.task_deliverables_used >= key.task_deliverable_cap) return json(res, 402, { error: { message: `Deliverable cap reached (${key.task_deliverables_used}/${key.task_deliverable_cap})`, type: 'insufficient_quota' } });
+    if (key.deliverables_used >= key.deliverable_cap) return json(res, 402, { error: { message: `Key deliverable cap reached (${key.deliverables_used}/${key.deliverable_cap})`, type: 'insufficient_quota' } });
+    const estimate = videoCredits(duration, resolution);
+    const availableTask = key.total_credits - key.used_credits - key.reserved_credits;
+    const availableKey = key.credit_cap - key.credit_used;
+    if (availableTask < estimate) return json(res, 402, { error: { message: `Task budget exhausted (need ${estimate} credits)`, type: 'insufficient_quota' } });
+    if (availableKey < estimate) return json(res, 402, { error: { message: `Key credit cap reached (need ${estimate} credits)`, type: 'insufficient_quota' } });
+    const provider = model.toLowerCase().startsWith('dreamina') ? 'dreamina' : 'seedance';
+    let creds;
+    try { creds = await getVideoProviderCreds(provider); } catch (e) { return json(res, e.status || 503, { error: { message: e.message, type: 'api_error' } }); }
+    const started = Date.now();
+    let job;
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const ins = await c.query(`INSERT INTO media_jobs (task_id, virtual_key_id, provider, model, prompt, duration_seconds, resolution, aspect_ratio, status, credits_reserved, idempotency_key)
+        VALUES ($1,$2,$3::provider_type,$4,$5,$6,$7,$8,'queued',$9,$10) RETURNING *`, [key.task_id, key.id, provider, model, prompt, duration, resolution, aspectRatio, estimate, idem]);
+      job = ins.rows[0];
+      await c.query(`INSERT INTO credit_ledger (task_id, virtual_key_id, entry_type, amount, status, provider, model, auth_method, description, idempotency_key) VALUES ($1,$2,'reservation',$3,'pending',$4::provider_type,$5,'api_key',$6,$7)`,
+        [key.task_id, key.id, estimate, provider, model, `Reserved for video job ${job.id}`, idem]);
+      await c.query('UPDATE tasks SET reserved_credits = reserved_credits + $1 WHERE id=$2', [estimate, key.task_id]);
+      await c.query('UPDATE virtual_api_keys SET credit_used = credit_used + $1, last_used_at = NOW() WHERE id=$2', [estimate, key.id]);
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK');
+      if (e.code === '23514') return json(res, 402, { error: { message: 'Insufficient task credits for reservation', type: 'insufficient_quota' } });
+      throw e;
+    } finally { c.release(); }
+
+    let result;
+    try {
+      result = await submitVideoToMcp(creds, { prompt, duration, resolution, aspect_ratio: aspectRatio, model, job_id: job.id });
+    } catch (error) {
+      const c2 = await pool.connect();
+      try {
+        await c2.query('BEGIN');
+        await c2.query(`UPDATE media_jobs SET status='failed', error_message=$1 WHERE id=$2`, [String(error.message).slice(0, 1000), job.id]);
+        await c2.query(`UPDATE credit_ledger SET status='refunded', completed_at=NOW() WHERE idempotency_key=$1 AND task_id=$2 AND entry_type='reservation' AND status='pending'`, [idem, key.task_id]);
+        await c2.query(`INSERT INTO credit_ledger (task_id, virtual_key_id, entry_type, amount, status, provider, model, description, completed_at) VALUES ($1,$2,'refund',$3,'refunded',$4::provider_type,$5,$6,NOW())`, [key.task_id, key.id, estimate, provider, model, `Auto-refund: ${String(error.message).slice(0, 200)}`]);
+        await c2.query('UPDATE tasks SET reserved_credits = reserved_credits - $1 WHERE id=$2', [estimate, key.task_id]);
+        await c2.query('UPDATE virtual_api_keys SET credit_used = credit_used - $1 WHERE id=$2', [estimate, key.id]);
+        await c2.query('COMMIT');
+      } catch (e) { await c2.query('ROLLBACK'); console.error('video refund failed', e.message); } finally { c2.release(); }
+      await audit({ userId: key.user_id, userName: key.user_name, keyId: key.id, taskId: key.task_id, action: 'video.error', provider, model, authMethod: 'api_key', creditsReserved: estimate, creditsRefunded: estimate, latencyMs: Date.now() - started, httpStatus: error.status || 502, error: String(error.message).slice(0, 1000), ip, metadata: { jobId: job.id } });
+      return json(res, error.status || 502, { error: { message: error.message, type: 'api_error', job_id: job.id } });
+    }
+    const c3 = await pool.connect();
+    try {
+      await c3.query('BEGIN');
+      const updated = await c3.query(`UPDATE media_jobs SET status='processing', upstream_task_id=$1, started_at=NOW(), output_metadata=$2::jsonb WHERE id=$3 RETURNING *`, [result.taskId || null, JSON.stringify(result.meta || {}), job.id]);
+      job = updated.rows[0];
+      await c3.query(`UPDATE credit_ledger SET entry_type='debit', status='completed', completed_at=NOW() WHERE idempotency_key=$1 AND task_id=$2 AND entry_type='reservation' AND status='pending'`, [idem, key.task_id]);
+      await c3.query('UPDATE tasks SET reserved_credits = reserved_credits - $1, used_credits = used_credits + $1, deliverables_used = deliverables_used + 1 WHERE id=$2', [estimate, key.task_id]);
+      await c3.query('UPDATE virtual_api_keys SET deliverables_used = deliverables_used + 1 WHERE id=$1', [key.id]);
+      await c3.query('COMMIT');
+    } catch (e) { await c3.query('ROLLBACK'); throw e; } finally { c3.release(); }
+    await audit({ userId: key.user_id, userName: key.user_name, keyId: key.id, taskId: key.task_id, action: 'video.create', provider, model, authMethod: 'api_key', videoDuration: duration, creditsReserved: estimate, creditsSpent: estimate, latencyMs: Date.now() - started, httpStatus: 202, ip, metadata: { jobId: job.id, upstreamTaskId: result.taskId, resolution, aspectRatio } });
+    return json(res, 202, videoResponse(job));
+  }
+
+  const videoMatch = endpoint.match(/^\/v1\/videos\/([0-9a-f-]{36})$/i);
+  if (videoMatch && req.method === 'GET') {
+    const { rows: vrows } = await pool.query('SELECT * FROM media_jobs WHERE id=$1 AND virtual_key_id=$2 LIMIT 1', [videoMatch[1], key.id]);
+    if (!vrows[0]) return json(res, 404, { error: { message: 'Video job not found', type: 'not_found_error' } });
+    const j = vrows[0];
+    return json(res, 200, { id: j.id, object: 'video', status: j.status, model: j.model, prompt: j.prompt, duration: j.duration_seconds, resolution: j.resolution, aspect_ratio: j.aspect_ratio, upstream_task_id: j.upstream_task_id, video_url: j.output_url, thumbnail_url: j.thumbnail_url, error: j.error_message, created_at: j.created_at, completed_at: j.completed_at });
+  }
+
   if (!['/v1/chat/completions', '/v1/messages'].includes(endpoint)) return json(res, 404, { error: { message: `Endpoint ${endpoint} not available in this build`, type: 'not_found_error' } });
   if (req.method !== 'POST') return json(res, 405, { error: { message: 'Method not allowed', type: 'invalid_request_error' } });
 
