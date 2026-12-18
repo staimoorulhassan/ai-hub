@@ -4,7 +4,7 @@ import { Card, Badge, Button, Modal, Input, Select, Table } from '../components/
 import type { ProviderType, AuthMethod } from '../types';
 
 export function ProvidersPage() {
-  const { providers, addProvider, updateProviderStatus } = useHubStore();
+  const { providers, addProvider, updateProviderStatus, dataError } = useHubStore();
   const [showConnect, setShowConnect] = useState(false);
   const [showSessionDetail, setShowSessionDetail] = useState<string | null>(null);
   const [newProvider, setNewProvider] = useState<ProviderType>('anthropic');
@@ -35,6 +35,7 @@ export function ProvidersPage() {
       authMethod: newAuth,
       status: 'active',
       models: [],
+      apiKey: newApiKey,
     });
     setShowConnect(false);
     setNewLabel(''); setNewApiKey('');
@@ -265,3 +266,4 @@ export function ProvidersPage() {
     </div>
   );
 }
+

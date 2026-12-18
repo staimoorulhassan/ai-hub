@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { api, getToken, setToken, mapUser, mapTask, mapKey, mapProvider, mapAudit, mapLedger } from '../services/api';
 import type {
   User, ProviderAccount, VirtualApiKey, Task, LedgerEntry,
   MediaJob, SocialPost, AuditLogEntry, DashboardMetrics,
@@ -33,6 +34,17 @@ interface HubState {
   routerTelemetry: RouterTelemetry;
   accountHealth: AccountHealthInfo[];
   
+  // Auth & live sync
+  token: string;
+  authLoading: boolean;
+  authError: string | null;
+  mintedSecret: string | null;
+  dataError: string | null;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => void;
+  refreshAll: () => Promise<void>;
+  clearMintedSecret: () => void;
+
   // Navigation
   currentPage: string;
   setCurrentPage: (page: string) => void;
@@ -42,10 +54,10 @@ interface HubState {
   refreshRouterHealth: () => void;
   
   // Actions
-  createTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'usedCredits' | 'reservedCredits' | 'deliverablesUsed' | 'status'>) => void;
-  createVirtualKey: (key: Omit<VirtualApiKey, 'id' | 'key' | 'creditUsed' | 'deliverablesUsed' | 'createdAt'>) => void;
-  revokeKey: (keyId: string) => void;
-  addProvider: (provider: Omit<ProviderAccount, 'id' | 'createdAt'>) => void;
+  createTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'usedCredits' | 'reservedCredits' | 'deliverablesUsed' | 'status'>) => Promise<void>;
+  createVirtualKey: (key: Omit<VirtualApiKey, 'id' | 'key' | 'creditUsed' | 'deliverablesUsed' | 'createdAt'> & { allowedModels?: string[] }) => Promise<void>;
+  revokeKey: (keyId: string) => Promise<void>;
+  addProvider: (provider: Omit<ProviderAccount, 'id' | 'createdAt'> & { apiKey?: string; baseUrl?: string }) => Promise<void>;
   updateProviderStatus: (id: string, status: ProviderAccount['status']) => void;
   createMediaJob: (job: Omit<MediaJob, 'id' | 'status' | 'creditsSpent' | 'createdAt'>) => void;
   completeMediaJob: (jobId: string, outputUrl: string) => void;
@@ -213,87 +225,169 @@ const seedReport: MonthlyAuditReport = {
   },
 };
 
+const initialUser: User = { id: '', name: 'Admin', email: '', role: 'super_admin', department: 'Executive', createdAt: '' };
+
 export const useHubStore = create<HubState>((set, get) => ({
-  currentUser: seedUsers[0],
-  users: seedUsers,
-  providers: seedProviders,
-  virtualKeys: seedKeys,
-  tasks: seedTasks,
-  ledger: seedLedger,
-  mediaJobs: seedJobs,
-  socialPosts: seedPosts,
-  auditLogs: seedAuditLogs,
-  metrics: seedMetrics,
+  currentUser: initialUser,
+  users: [],
+  providers: [],
+  virtualKeys: [],
+  tasks: [],
+  ledger: [],
+  mediaJobs: [],
+  socialPosts: [],
+  auditLogs: [],
+  metrics: { ...seedMetrics, totalCreditsMinted: 0, totalCreditsUsed: 0, totalCreditsReserved: 0, activeTasks: 0, activeKeys: 0, activeProviders: 0, jobsCompleted: 0, jobsFailed: 0, postsPublished: 0, monthlySpendUSD: 0, monthlySpendPKR: 0 },
   monthlyReport: seedReport,
   routerEngine: 'krouter',
   routerBackends: seedRouterBackends,
   routerCombos: seedRouterCombos,
   routerTelemetry: seedRouterTelemetry,
   accountHealth: seedAccountHealth,
+  token: getToken(),
+  authLoading: false,
+  authError: null,
+  mintedSecret: null,
+  dataError: null,
   currentPage: 'dashboard',
-  
+
+  login: async (email, password) => {
+    set({ authLoading: true, authError: null });
+    try {
+      const data = await api('/login', { method: 'POST', body: { email, password } });
+      setToken(data.token);
+      set({ token: data.token, currentUser: mapUser({ ...data.user, created_at: new Date().toISOString() }), authLoading: false, authError: null });
+      await get().refreshAll();
+    } catch (e: any) {
+      set({ authLoading: false, authError: e.message || 'Login failed' });
+    }
+  },
+
+  logout: () => {
+    setToken('');
+    set({ token: '', currentUser: initialUser, users: [], providers: [], virtualKeys: [], tasks: [], ledger: [], auditLogs: [], mintedSecret: null, dataError: null });
+  },
+
+  refreshAll: async () => {
+    if (!get().token) return;
+    try {
+      const [overview, users, tasks, keys, providers, logs, ledger] = await Promise.all([
+        api('/overview'), api('/users'), api('/tasks'), api('/keys'), api('/providers'), api('/audit?limit=200'), api('/ledger'),
+      ]);
+      const mappedTasks = tasks.tasks.map(mapTask);
+      const mappedKeys = keys.keys.map(mapKey);
+      const mappedProviders = providers.providers.map(mapProvider);
+      const report: MonthlyAuditReport = {
+        ...seedReport,
+        month: overview.monthlyReport?.month || seedReport.month,
+        spendByProvider: overview.monthlyReport?.spendByProvider || {},
+        spendByModel: overview.monthlyReport?.spendByModel || {},
+        spendByDepartment: {}, spendByTask: {},
+      };
+      set({
+        users: users.users.map(mapUser),
+        tasks: mappedTasks,
+        virtualKeys: mappedKeys,
+        providers: mappedProviders,
+        auditLogs: logs.logs.map(mapAudit),
+        ledger: ledger.ledger.map(mapLedger),
+        monthlyReport: report,
+        metrics: {
+          ...seedMetrics,
+          totalCreditsMinted: overview.tasks.budget,
+          totalCreditsUsed: overview.tasks.used,
+          totalCreditsReserved: overview.tasks.reserved,
+          activeTasks: mappedTasks.filter((t: Task) => t.status === 'active').length,
+          activeKeys: mappedKeys.filter((k: VirtualApiKey) => k.isActive).length,
+          activeProviders: mappedProviders.length,
+          jobsCompleted: 0, jobsFailed: 0, postsPublished: 0,
+          monthlySpendUSD: overview.creditsUsedUSD,
+          monthlySpendPKR: Math.round(overview.creditsUsedUSD * overview.USD_TO_PKR_RATE),
+        },
+        dataError: null,
+      });
+    } catch (e: any) {
+      if (String(e.message).toLowerCase().includes('unauthorized')) get().logout();
+      else set({ dataError: e.message || 'Failed to load data' });
+    }
+  },
+
+  clearMintedSecret: () => set({ mintedSecret: null }),
+
   setCurrentPage: (page) => set({ currentPage: page }),
-  
   setRouterEngine: (engine) => set({ routerEngine: engine }),
-  
   refreshRouterHealth: () => set((state) => ({
     routerBackends: state.routerBackends.map(rb => ({
       ...rb,
       lastHeartbeat: new Date().toISOString(),
       healthStatus: rb.isActive ? 'healthy' as const : 'unknown' as const,
     })),
-    routerTelemetry: {
-      ...state.routerTelemetry,
-      totalRequests24h: state.routerTelemetry.totalRequests24h + Math.floor(Math.random() * 10),
-      cacheHits24h: state.routerTelemetry.cacheHits24h + Math.floor(Math.random() * 3),
-    },
   })),
-  
-  createTask: (task) => set((state) => ({
-    tasks: [...state.tasks, { ...task, id: generateId(), usedCredits: 0, reservedCredits: 0, deliverablesUsed: 0, status: 'active', createdAt: now(), updatedAt: now() } as Task]
-  })),
-  
-  createVirtualKey: (key) => set((state) => ({
-    virtualKeys: [...state.virtualKeys, { ...key, id: generateId(), key: generateKey(), creditUsed: 0, deliverablesUsed: 0, createdAt: now() } as VirtualApiKey]
-  })),
-  
-  revokeKey: (keyId) => set((state) => ({
-    virtualKeys: state.virtualKeys.map(k => k.id === keyId ? { ...k, isActive: false } : k)
-  })),
-  
-  addProvider: (provider) => set((state) => ({
-    providers: [...state.providers, { ...provider, id: generateId(), createdAt: now() } as ProviderAccount]
-  })),
-  
+
+  createTask: async (task) => {
+    try {
+      await api('/tasks', { method: 'POST', body: {
+        name: task.name, description: task.description, provider: task.provider, model: task.model,
+        totalCredits: task.totalCredits, deliverableCap: task.deliverableCap, department: task.department,
+        aspectRatio: task.aspectRatio, resolution: task.resolution,
+      } });
+      await get().refreshAll();
+    } catch (e: any) { set({ dataError: e.message }); }
+  },
+
+  createVirtualKey: async (key) => {
+    const task = get().tasks.find(t => t.id === key.taskId);
+    try {
+      const data = await api('/keys', { method: 'POST', body: {
+        label: key.label, taskId: key.taskId, userId: key.userId,
+        allowedModels: key.allowedModels?.length ? key.allowedModels : (task ? [task.model] : []),
+        rateLimitPerMin: key.rateLimitPerMin, creditCap: key.creditCap, deliverableCap: key.deliverableCap,
+        expiresInDays: Math.max(1, Math.ceil((new Date(key.expiresAt).getTime() - Date.now()) / 86400000)),
+      } });
+      set({ mintedSecret: data.secret });
+      await get().refreshAll();
+    } catch (e: any) { set({ dataError: e.message }); }
+  },
+
+  revokeKey: async (keyId) => {
+    try { await api(`/keys/${keyId}/revoke`, { method: 'POST' }); await get().refreshAll(); }
+    catch (e: any) { set({ dataError: e.message }); }
+  },
+
+  addProvider: async (provider) => {
+    try {
+      await api('/providers', { method: 'POST', body: {
+        provider: provider.provider, label: provider.label, apiKey: provider.apiKey,
+        baseUrl: provider.baseUrl, models: provider.models,
+      } });
+      await get().refreshAll();
+    } catch (e: any) { set({ dataError: e.message }); }
+  },
+
   updateProviderStatus: (id, status) => set((state) => ({
     providers: state.providers.map(p => p.id === id ? { ...p, status } : p)
   })),
-  
+
   createMediaJob: (job) => set((state) => ({
     mediaJobs: [...state.mediaJobs, { ...job, id: generateId(), status: 'queued', creditsSpent: 0, createdAt: now() } as MediaJob]
   })),
-  
   completeMediaJob: (jobId, outputUrl) => set((state) => ({
     mediaJobs: state.mediaJobs.map(j => j.id === jobId ? { ...j, status: 'completed', outputUrl, creditsSpent: j.creditsReserved, completedAt: now() } : j)
   })),
-  
-  failMediaJob: (jobId, reason) => set((state) => ({
+  failMediaJob: (jobId) => set((state) => ({
     mediaJobs: state.mediaJobs.map(j => j.id === jobId ? { ...j, status: 'failed' } : j)
   })),
-  
   createSocialPost: (post) => set((state) => ({
     socialPosts: [...state.socialPosts, { ...post, id: generateId(), createdAt: now() } as SocialPost]
   })),
-  
   approvePost: (postId) => set((state) => ({
     socialPosts: state.socialPosts.map(p => p.id === postId ? { ...p, status: 'approved', approvedBy: get().currentUser.id } : p)
   })),
-  
   publishPost: (postId) => set((state) => ({
     socialPosts: state.socialPosts.map(p => p.id === postId ? { ...p, status: 'published', publishedAt: now(), publishedUrl: `https://${p.platform}.com/reel/${generateId()}` } : p)
   })),
-  
   addAuditLog: (entry) => set((state) => ({
     auditLogs: [{ ...entry, id: generateId(), timestamp: now() } as AuditLogEntry, ...state.auditLogs]
   })),
 }));
+

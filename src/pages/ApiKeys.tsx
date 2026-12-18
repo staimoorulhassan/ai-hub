@@ -3,7 +3,7 @@ import { useHubStore } from '../store';
 import { Card, Badge, Button, Modal, Input, Select, Table, ProgressBar } from '../components/ui';
 
 export function ApiKeysPage() {
-  const { virtualKeys, tasks, users, revokeKey, createVirtualKey } = useHubStore();
+  const { virtualKeys, tasks, users, revokeKey, createVirtualKey, mintedSecret, clearMintedSecret } = useHubStore();
   const [showCreate, setShowCreate] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [filter, setFilter] = useState('all');
@@ -47,6 +47,20 @@ export function ApiKeysPage() {
 
   return (
     <div className="space-y-6">
+      {mintedSecret && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-emerald-800">New virtual key (shown once — copy it now)</p>
+              <code className="block mt-1 text-xs font-mono text-emerald-900 break-all">{mintedSecret}</code>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button size="sm" onClick={() => { navigator.clipboard.writeText(mintedSecret); }}>Copy</Button>
+              <Button size="sm" variant="secondary" onClick={clearMintedSecret}>Dismiss</Button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Virtual API Keys</h1>
@@ -60,7 +74,7 @@ export function ApiKeysPage() {
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs text-gray-400 font-medium">Unified Gateway Base URL</p>
-            <p className="text-lg font-mono text-emerald-400 mt-1">https://ai-hub.quantumhorizons.com/v1</p>
+            <p className="text-lg font-mono text-emerald-400 mt-1">https://ai-api.quantum-horizons.com/v1</p>
           </div>
           <div className="flex gap-2">
             <Badge variant="success">OpenAI Compatible</Badge>
@@ -153,7 +167,7 @@ export function ApiKeysPage() {
           <p className="text-xs text-gray-500 mb-3">Export your Base URL + Virtual Key for instant setup in Claude Code, Cursor, or any OpenAI-compatible client.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <Button variant="secondary" size="sm" onClick={() => {
-              const text = `Base URL: https://ai-hub.quantumhorizons.com/v1\nAPI Key: ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}\n\n# OpenAI-compatible endpoint\ncurl https://ai-hub.quantumhorizons.com/v1/chat/completions \\\n  -H "Authorization: Bearer ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}" \\\n  -d '{"model":"claude-sonnet-4-20250514","messages":[{"role":"user","content":"Hello"}]}'`;
+              const text = `Base URL: https://ai-api.quantum-horizons.com/v1\nAPI Key: ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}\n\n# OpenAI-compatible endpoint\ncurl https://ai-api.quantum-horizons.com/v1/chat/completions \\\n  -H "Authorization: Bearer ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}" \\\n  -d '{"model":"claude-sonnet-4-20250514","messages":[{"role":"user","content":"Hello"}]}'`;
               navigator.clipboard.writeText(text);
               alert('✅ Base URL + Key copied to clipboard!');
             }}>
@@ -162,7 +176,7 @@ export function ApiKeysPage() {
             <Button variant="secondary" size="sm" onClick={() => {
               const activeKey = virtualKeys.find(k => k.isActive);
               const config = {
-                base_url: "https://ai-hub.quantumhorizons.com/v1",
+                base_url: "https://ai-api.quantum-horizons.com/v1",
                 api_key: activeKey?.key || "qh_live_...",
                 models: activeKey?.allowedModels || ["claude-sonnet-4-20250514"],
                 protocol: "openai",
@@ -181,7 +195,7 @@ export function ApiKeysPage() {
             </Button>
             <Button variant="secondary" size="sm" onClick={() => {
               const activeKey = virtualKeys.find(k => k.isActive);
-              const deepLink = `ccswitch://configure?base_url=${encodeURIComponent('https://ai-hub.quantumhorizons.com/v1')}&api_key=${encodeURIComponent(activeKey?.key || 'qh_live_...')}&models=${encodeURIComponent((activeKey?.allowedModels || ['claude-sonnet-4-20250514']).join(','))}&name=Quantum%20AI%20Hub`;
+              const deepLink = `ccswitch://configure?base_url=${encodeURIComponent('https://ai-api.quantum-horizons.com/v1')}&api_key=${encodeURIComponent(activeKey?.key || 'qh_live_...')}&models=${encodeURIComponent((activeKey?.allowedModels || ['claude-sonnet-4-20250514']).join(','))}&name=Quantum%20AI%20Hub`;
               navigator.clipboard.writeText(deepLink);
               alert(`✅ CC Switch deep-link copied!\n\n${deepLink.substring(0, 80)}...\n\nPaste this in CC Switch to auto-configure.`);
             }}>
@@ -190,7 +204,7 @@ export function ApiKeysPage() {
           </div>
           <div className="mt-3 bg-gray-50 rounded-lg p-3">
             <p className="text-xs text-gray-600 font-mono">
-              ccswitch://configure?base_url=https://ai-hub.quantumhorizons.com/v1&api_key=qh_live_...&models=claude-sonnet-4-20250514,gpt-4o
+              ccswitch://configure?base_url=https://ai-api.quantum-horizons.com/v1&api_key=qh_live_...&models=claude-sonnet-4-20250514,gpt-4o
             </p>
           </div>
         </div>
@@ -243,3 +257,4 @@ export function ApiKeysPage() {
     </div>
   );
 }
+
