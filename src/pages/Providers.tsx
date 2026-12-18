@@ -2,6 +2,25 @@ import React, { useState } from 'react';
 import { useHubStore } from '../store';
 import { Card, Badge, Button, Modal, Input, Select, Table } from '../components/ui';
 import type { ProviderType, AuthMethod } from '../types';
+import { api } from '../services/api';
+
+const providerLoginUrls: Record<string, string> = {
+  anthropic: 'https://claude.ai/login',
+  openai: 'https://chatgpt.com/auth/login',
+  qwen: 'https://chat.qwen.ai/',
+  seedance: 'https://dreamina.capcut.com/',
+  dreamina: 'https://dreamina.capcut.com/',
+  meta: 'https://business.facebook.com/',
+};
+
+const providerDefaultModels: Record<string, string[]> = {
+  anthropic: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-haiku-3.5'],
+  openai: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
+  qwen: ['qwen-max', 'qwen-plus', 'qwen-turbo'],
+  seedance: ['seedance-2.5', 'seedance-2.5-pro'],
+  dreamina: ['dreamina-3.0', 'seedance-2.5'],
+  meta: ['graph-api-v21'],
+};
 
 export function ProvidersPage() {
   const { providers, addProvider, updateProviderStatus, dataError } = useHubStore();
@@ -9,14 +28,20 @@ export function ProvidersPage() {
   const [showSessionDetail, setShowSessionDetail] = useState<string | null>(null);
   const [newProvider, setNewProvider] = useState<ProviderType>('anthropic');
   const [newLabel, setNewLabel] = useState('');
-  const [newAuth, setNewAuth] = useState<AuthMethod>('oauth');
+  const [newAuth, setNewAuth] = useState<AuthMethod>('api_key');
   const [newApiKey, setNewApiKey] = useState('');
+  const [manualToken, setManualToken] = useState('');
+  const [mcpUrl, setMcpUrl] = useState('');
+  const [flowError, setFlowError] = useState<string | null>(null);
+  const [flowInfo, setFlowInfo] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
   const providerIcons: Record<ProviderType, string> = {
     anthropic: '🟠',
     openai: '🟢',
     qwen: '🔵',
     seedance: '🟣',
+    dreamina: '🎬',
     meta: '🔷',
   };
 
@@ -25,20 +50,54 @@ export function ProvidersPage() {
     openai: 'OpenAI (ChatGPT)',
     qwen: 'Alibaba (Qwen / DashScope)',
     seedance: 'ByteDance (Seedance 2.5)',
+    dreamina: 'Dreamina (ByteDance / CapCut)',
     meta: 'Meta (Facebook/Instagram)',
   };
 
-  const handleConnect = () => {
-    addProvider({
+  const openLoginPopup = (url: string) => {
+    if (!url) return;
+    const w = window.open(url, 'qh-provider-login', 'width=520,height=720,noopener=no');
+    if (!w) setFlowError(`Popup blocked. Open manually: ${url}`);
+  };
+
+  const startOAuth = async () => {
+    setFlowError(null); setFlowInfo(null); setStarting(true);
+    try {
+      const data = await api(`/providers/oauth/url?provider=${encodeURIComponent(newProvider)}`);
+      if (data.mode === 'oauth' && data.url) {
+        openLoginPopup(data.url);
+        setFlowInfo('Complete sign-in in the popup, then paste the authorization code or access token below.');
+      } else {
+        openLoginPopup(data.url || providerLoginUrls[newProvider]);
+        setFlowInfo(data.message || 'Sign in in the popup, then paste the access token or authorization code below.');
+      }
+    } catch (e: any) { setFlowError(e.message || 'Could not start OAuth'); }
+    finally { setStarting(false); }
+  };
+
+  const startBrowserSession = () => {
+    setFlowError(null);
+    openLoginPopup(providerLoginUrls[newProvider]);
+    setFlowInfo(`Popup opened at ${providerLoginUrls[newProvider]}. Sign in, then copy the session cookie / access token and paste it below.`);
+  };
+
+  const handleConnect = async () => {
+    const credential = newAuth === 'api_key' ? newApiKey : manualToken;
+    if (!credential.trim()) { setFlowError(newAuth === 'api_key' ? 'Enter an API key.' : 'Paste a token/session credential first.'); return; }
+    if (newAuth === 'mcp' && !mcpUrl.trim()) { setFlowError('Enter the MCP server URL.'); return; }
+    setFlowError(null);
+    await addProvider({
       provider: newProvider,
       label: newLabel,
       authMethod: newAuth,
       status: 'active',
-      models: [],
-      apiKey: newApiKey,
-    });
+      models: providerDefaultModels[newProvider] || [],
+      credential,
+      apiKey: credential,
+      mcpUrl: newAuth === 'mcp' ? mcpUrl.trim() : undefined,
+    } as any);
     setShowConnect(false);
-    setNewLabel(''); setNewApiKey('');
+    setNewLabel(''); setNewApiKey(''); setManualToken(''); setMcpUrl(''); setFlowInfo(null); setFlowError(null);
   };
 
   const simulateRefresh = (id: string) => {
@@ -107,7 +166,7 @@ export function ProvidersPage() {
             {/* Auth Method */}
             <div className="mb-3">
               <Badge variant={p.authMethod === 'oauth' ? 'success' : p.authMethod === 'browser_session' ? 'info' : 'warning'}>
-                {p.authMethod === 'oauth' ? '🔐 OAuth 2.0' : p.authMethod === 'browser_session' ? '🌐 Browser Session' : '🔑 API Key'}
+                {p.authMethod === 'oauth' ? '🔐 OAuth 2.0' : p.authMethod === 'browser_session' ? '🌐 Browser Session' : p.authMethod === 'mcp' ? '🧩 MCP Login' : '🔑 API Key'}
               </Badge>
             </div>
 
@@ -180,38 +239,56 @@ export function ProvidersPage() {
       {/* Connect Provider Modal */}
       <Modal isOpen={showConnect} onClose={() => setShowConnect(false)} title="Connect AI Provider" size="lg">
         <div className="space-y-4">
-          <Select label="Provider" value={newProvider} onChange={(v) => setNewProvider(v as ProviderType)} options={[
+          <Select label="Provider" value={newProvider} onChange={(v) => { setNewProvider(v as ProviderType); setFlowInfo(null); setFlowError(null); }} options={[
             { value: 'anthropic', label: '🟠 Anthropic (Claude)' },
             { value: 'openai', label: '🟢 OpenAI (ChatGPT)' },
             { value: 'qwen', label: '🔵 Alibaba (Qwen / DashScope)' },
             { value: 'seedance', label: '🟣 ByteDance (Seedance 2.5)' },
+            { value: 'dreamina', label: '🎬 Dreamina (ByteDance / CapCut)' },
             { value: 'meta', label: '🔷 Meta (Facebook/Instagram)' },
           ]} />
           <Input label="Account Label" value={newLabel} onChange={setNewLabel} placeholder="e.g., Claude Enterprise - Marketing" />
-          <Select label="Authentication Method" value={newAuth} onChange={(v) => setNewAuth(v as AuthMethod)} options={[
-            { value: 'oauth', label: '🔐 OAuth 2.0 / PKCE (Sign in with Provider)' },
-            { value: 'browser_session', label: '🌐 Browser Session Bridge (Playwright)' },
+          <Select label="Authentication Method" value={newAuth} onChange={(v) => { setNewAuth(v as AuthMethod); setFlowInfo(null); setFlowError(null); }} options={[
             { value: 'api_key', label: '🔑 API Key / BYOK' },
+            { value: 'oauth', label: '🔐 OAuth 2.0 / PKCE (Sign in with Provider)' },
+            { value: 'browser_session', label: '🌐 Browser Session Bridge (Sign in & capture session)' },
+            { value: 'mcp', label: '🧩 MCP Login (Server URL + Access Token)' },
           ]} />
-          
+
+          {flowError && <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{flowError}</div>}
+          {dataError && <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{dataError}</div>}
+
           {newAuth === 'oauth' && (
-            <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
-              <p className="text-sm text-blue-800 font-medium mb-2">OAuth Sign-In Flow</p>
-              <p className="text-xs text-blue-600 mb-3">Click below to initiate the OAuth 2.0 / PKCE flow. You'll be redirected to the provider's sign-in page.</p>
-              <Button size="sm">🔐 Sign in with {providerNames[newProvider]}</Button>
+            <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 space-y-3">
+              <p className="text-sm text-blue-800 font-medium">OAuth Sign-In Flow</p>
+              <p className="text-xs text-blue-600">Opens {providerNames[newProvider]} sign-in in a popup. If OAuth app credentials are configured, it uses the full OAuth 2.0 redirect; otherwise sign in and paste the token or authorization code.</p>
+              <Button size="sm" onClick={startOAuth} disabled={starting}>{starting ? 'Opening...' : `🔐 Sign in with ${providerNames[newProvider]}`}</Button>
+              {flowInfo && <p className="text-xs text-blue-700">{flowInfo}</p>}
+              {flowInfo && <Input label="Access Token / Authorization Code" value={manualToken} onChange={setManualToken} placeholder="Paste token or code..." type="password" />}
             </div>
           )}
 
           {newAuth === 'browser_session' && (
-            <div className="bg-violet-50 border border-violet-100 rounded-lg p-4">
-              <p className="text-sm text-violet-800 font-medium mb-2">Browser Session Bridge</p>
-              <p className="text-xs text-violet-600 mb-3">An isolated Chromium instance will open. Sign in manually — session tokens will be captured and encrypted.</p>
-              <Button size="sm" variant="secondary">🌐 Launch Browser Session</Button>
-              <div className="mt-3 text-xs text-violet-500">
+            <div className="bg-violet-50 border border-violet-100 rounded-lg p-4 space-y-3">
+              <p className="text-sm text-violet-800 font-medium">Browser Session Bridge</p>
+              <p className="text-xs text-violet-600">Opens the provider login page in a popup. Sign in there, then paste the session cookie or access token below. It is stored encrypted (AES-256-GCM) in the vault.</p>
+              <Button size="sm" variant="secondary" onClick={startBrowserSession}>🌐 Launch {providerNames[newProvider]} Login</Button>
+              {flowInfo && <p className="text-xs text-violet-700">{flowInfo}</p>}
+              {flowInfo && <Input label="Session Cookie / Access Token" value={manualToken} onChange={setManualToken} placeholder="Paste session cookie or token..." type="password" />}
+              <div className="text-xs text-violet-500">
                 <p>• Session stored with AES-256-GCM encryption</p>
                 <p>• Health pings every 30 seconds</p>
                 <p>• Auto-alert 2 hours before expiry</p>
               </div>
+            </div>
+          )}
+
+          {newAuth === 'mcp' && (
+            <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-4 space-y-3">
+              <p className="text-sm text-emerald-800 font-medium">MCP Login</p>
+              <p className="text-xs text-emerald-600">Connect via an MCP server (for example Dreamina MCP). Enter the MCP server endpoint and its access token.</p>
+              <Input label="MCP Server URL" value={mcpUrl} onChange={setMcpUrl} placeholder="https://mcp.example.com/..." />
+              <Input label="MCP Access Token" value={manualToken} onChange={setManualToken} placeholder="mcp_..." type="password" />
             </div>
           )}
 
@@ -224,7 +301,7 @@ export function ProvidersPage() {
 
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" onClick={() => setShowConnect(false)}>Cancel</Button>
-            <Button onClick={handleConnect} disabled={!newLabel}>Connect Provider</Button>
+            <Button onClick={handleConnect} disabled={!newLabel || !(newAuth === 'api_key' ? newApiKey : manualToken).trim()}>Connect Provider</Button>
           </div>
         </div>
       </Modal>

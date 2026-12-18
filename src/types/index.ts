@@ -16,8 +16,8 @@ export interface User {
 }
 
 // --- Provider Types ---
-export type ProviderType = 'anthropic' | 'openai' | 'qwen' | 'seedance' | 'meta';
-export type AuthMethod = 'oauth' | 'browser_session' | 'api_key';
+export type ProviderType = 'anthropic' | 'openai' | 'qwen' | 'seedance' | 'dreamina' | 'meta';
+export type AuthMethod = 'oauth' | 'browser_session' | 'api_key' | 'mcp';
 export type SessionStatus = 'active' | 'expired' | 'refreshing' | 'disconnected';
 
 export interface ProviderAccount {

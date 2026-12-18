@@ -251,23 +251,52 @@ async function handleAdmin(req, res, url) {
     return json(res, 200, { providers: rows });
   }
 
+  if (method === 'GET' && path === '/providers/oauth/url') {
+    const provider = String(url.searchParams.get('provider') || 'openai').toLowerCase();
+    const prefix = `OAUTH_${provider.toUpperCase()}_`;
+    const authUrl = process.env[`${prefix}AUTH_URL`];
+    const clientId = process.env[`${prefix}CLIENT_ID`];
+    const redirectUri = process.env[`${prefix}REDIRECT_URI`];
+    const scopes = process.env[`${prefix}SCOPES`] || '';
+    if (authUrl && clientId && redirectUri) {
+      const state = signToken({ provider, sub: admin.sub, kind: 'oauth_state' }, 600);
+      const u = new URL(authUrl);
+      u.searchParams.set('response_type', 'code');
+      u.searchParams.set('client_id', clientId);
+      u.searchParams.set('redirect_uri', redirectUri);
+      u.searchParams.set('state', state);
+      if (scopes) u.searchParams.set('scope', scopes);
+      return json(res, 200, { mode: 'oauth', url: u.toString() });
+    }
+    const loginUrls = {
+      anthropic: 'https://claude.ai/login', openai: 'https://chatgpt.com/auth/login', qwen: 'https://chat.qwen.ai/',
+      seedance: 'https://dreamina.capcut.com/', dreamina: 'https://dreamina.capcut.com/', meta: 'https://business.facebook.com/',
+    };
+    return json(res, 200, { mode: 'manual_token', url: loginUrls[provider] || '', message: 'OAuth app credentials are not configured for this provider. Sign in in the popup and paste the access token or authorization code.' });
+  }
+
   if (method === 'POST' && path === '/providers') {
     if (admin.role !== 'super_admin') return json(res, 403, { error: 'Forbidden' });
     const b = await readBody(req);
-    if (!b.label || !b.provider || !b.apiKey) return json(res, 400, { error: 'label, provider, apiKey required' });
+    const providers = ['anthropic', 'openai', 'qwen', 'seedance', 'dreamina', 'meta'];
+    if (!b.label || !providers.includes(b.provider)) return json(res, 400, { error: 'label and valid provider required' });
+    const provider = b.provider;
+    const authMethod = ['oauth', 'browser_session', 'api_key', 'mcp'].includes(b.authMethod) ? b.authMethod : 'api_key';
+    const credential = String(b.credential || b.apiKey || '').trim();
+    if (!credential) return json(res, 400, { error: authMethod === 'api_key' ? 'apiKey required' : 'credential (token/session/MCP token) required' });
+    if (authMethod === 'mcp' && !b.mcpUrl && !b.baseUrl) return json(res, 400, { error: 'mcpUrl required for MCP login' });
     const defaults = { openai: 'https://api.openai.com/v1', anthropic: 'https://api.anthropic.com', qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' };
-    const provider = ['anthropic', 'openai', 'qwen', 'seedance', 'meta'].includes(b.provider) ? b.provider : 'openai';
     let enc;
-    try { enc = encryptSecret(String(b.apiKey)); } catch (e) { return json(res, 500, { error: e.message }); }
-    const config = { baseUrl: b.baseUrl || defaults[provider] || '' };
+    try { enc = encryptSecret(credential); } catch (e) { return json(res, 500, { error: e.message }); }
+    const config = { baseUrl: b.baseUrl || defaults[provider] || '', ...(b.mcpUrl ? { mcpUrl: b.mcpUrl } : {}), ...(b.tokenType ? { tokenType: b.tokenType } : {}) };
     const models = Array.isArray(b.models) ? b.models : [];
     const { rows } = await pool.query(
       `INSERT INTO provider_accounts (provider, label, auth_method, status, encrypted_credentials, encryption_nonce, models, config, created_by)
-       VALUES ($1::provider_type,$2,'api_key'::auth_method,'active'::session_status,$3,$4,$5::jsonb,$6::jsonb,$7)
+       VALUES ($1::provider_type,$2,$3::auth_method,'active'::session_status,$4,$5,$6::jsonb,$7::jsonb,$8)
        RETURNING id, provider::text AS provider, label, auth_method::text AS auth_method, status::text AS status, models, config, created_at`,
-      [provider, b.label, enc.data, enc.iv, JSON.stringify(models), JSON.stringify(config), admin.sub]
+      [provider, b.label, authMethod, enc.data, enc.iv, JSON.stringify(models), JSON.stringify(config), admin.sub]
     );
-    await audit({ userId: admin.sub, userName: admin.name, action: 'provider.connect', provider, httpStatus: 201, metadata: { providerId: rows[0].id, label: b.label } });
+    await audit({ userId: admin.sub, userName: admin.name, action: 'provider.connect', provider: ['dreamina','seedance','meta'].includes(provider) ? 'seedance' : provider, httpStatus: 201, metadata: { providerId: rows[0].id, label: b.label, authMethod } });
     return json(res, 201, { provider: rows[0] });
   }
 

@@ -4,7 +4,7 @@ import type {
   User, ProviderAccount, VirtualApiKey, Task, LedgerEntry,
   MediaJob, SocialPost, AuditLogEntry, DashboardMetrics,
   MonthlyAuditReport, Role, RouterBackend, RouterCombo,
-  RouterTelemetry, AccountHealthInfo, RouterEngineType
+  RouterTelemetry, AccountHealthInfo, RouterEngineType, AuthMethod
 } from '../types';
 
 // ============================================================
@@ -57,7 +57,7 @@ interface HubState {
   createTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'usedCredits' | 'reservedCredits' | 'deliverablesUsed' | 'status'>) => Promise<void>;
   createVirtualKey: (key: Omit<VirtualApiKey, 'id' | 'key' | 'creditUsed' | 'deliverablesUsed' | 'createdAt'> & { allowedModels?: string[] }) => Promise<void>;
   revokeKey: (keyId: string) => Promise<void>;
-  addProvider: (provider: Omit<ProviderAccount, 'id' | 'createdAt'> & { apiKey?: string; baseUrl?: string }) => Promise<void>;
+  addProvider: (provider: Omit<ProviderAccount, 'id' | 'createdAt'> & { apiKey?: string; baseUrl?: string; authMethod?: AuthMethod; credential?: string; mcpUrl?: string }) => Promise<void>;
   updateProviderStatus: (id: string, status: ProviderAccount['status']) => void;
   createMediaJob: (job: Omit<MediaJob, 'id' | 'status' | 'creditsSpent' | 'createdAt'>) => void;
   completeMediaJob: (jobId: string, outputUrl: string) => void;
@@ -358,6 +358,7 @@ export const useHubStore = create<HubState>((set, get) => ({
     try {
       await api('/providers', { method: 'POST', body: {
         provider: provider.provider, label: provider.label, apiKey: provider.apiKey,
+        authMethod: provider.authMethod, credential: provider.credential, mcpUrl: provider.mcpUrl,
         baseUrl: provider.baseUrl, models: provider.models,
       } });
       await get().refreshAll();
