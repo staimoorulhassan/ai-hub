@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/Dashboard';
 import { TasksPage } from './pages/Tasks';
 import { ApiKeysPage } from './pages/ApiKeys';
 import { ProvidersPage } from './pages/Providers';
+import { RouterPage } from './pages/Router';
 import { GatewayPage } from './pages/Gateway';
 import { SocialPage } from './pages/Social';
 import { AuditPage } from './pages/Audit';
@@ -20,6 +21,7 @@ const navItems = [
   { id: 'dashboard', label: 'Dashboard', icon: '📊' },
   { id: 'tasks', label: 'Tasks & Budgets', icon: '📋' },
   { id: 'keys', label: 'API Keys', icon: '🔑' },
+  { id: 'router', label: 'AI Router', icon: '🔀' },
   { id: 'providers', label: 'Providers', icon: '🔌' },
   { id: 'gateway', label: 'API Gateway', icon: '🌐' },
   { id: 'social', label: 'Social Publishing', icon: '📱' },
@@ -35,6 +37,7 @@ function App() {
       case 'dashboard': return <DashboardPage />;
       case 'tasks': return <TasksPage />;
       case 'keys': return <ApiKeysPage />;
+      case 'router': return <RouterPage />;
       case 'providers': return <ProvidersPage />;
       case 'gateway': return <GatewayPage />;
       case 'social': return <SocialPage />;

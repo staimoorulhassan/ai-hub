@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import type {
   User, ProviderAccount, VirtualApiKey, Task, LedgerEntry,
   MediaJob, SocialPost, AuditLogEntry, DashboardMetrics,
-  MonthlyAuditReport, Role
+  MonthlyAuditReport, Role, RouterBackend, RouterCombo,
+  RouterTelemetry, AccountHealthInfo, RouterEngineType
 } from '../types';
 
 // ============================================================
@@ -25,9 +26,20 @@ interface HubState {
   metrics: DashboardMetrics;
   monthlyReport: MonthlyAuditReport;
   
+  // Router state
+  routerEngine: RouterEngineType;
+  routerBackends: RouterBackend[];
+  routerCombos: RouterCombo[];
+  routerTelemetry: RouterTelemetry;
+  accountHealth: AccountHealthInfo[];
+  
   // Navigation
   currentPage: string;
   setCurrentPage: (page: string) => void;
+  
+  // Router actions
+  setRouterEngine: (engine: RouterEngineType) => void;
+  refreshRouterHealth: () => void;
   
   // Actions
   createTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'usedCredits' | 'reservedCredits' | 'deliverablesUsed' | 'status'>) => void;
@@ -124,6 +136,37 @@ const seedMetrics: DashboardMetrics = {
   monthlySpendPKR: 52500,
 };
 
+const seedRouterBackends: RouterBackend[] = [
+  { id: 'rb1', name: 'kRouter Primary', engineType: 'krouter', internalUrl: 'http://krouter-backend:20128', isActive: true, healthStatus: 'healthy', lastHeartbeat: '2026-01-14T15:58:00Z', supportedProviders: ['anthropic', 'openai', 'qwen', 'gemini'], supportedProtocols: ['openai', 'anthropic'] },
+  { id: 'rb2', name: 'CC Switch (Standby)', engineType: 'ccswitch', internalUrl: 'http://cc-switch:17666', isActive: false, healthStatus: 'unknown', supportedProviders: ['anthropic', 'openai'], supportedProtocols: ['openai', 'anthropic'] },
+];
+
+const seedRouterCombos: RouterCombo[] = [
+  { id: 'rc1', name: 'sub-first-claude', description: 'Subscription OAuth first, BYOK fallback', primaryProvider: 'anthropic', primaryTier: 'oauth-sub', fallbackProvider: 'anthropic', fallbackTier: 'byok-api', modelPattern: 'claude-*', protocol: 'openai', priority: 10, isActive: true },
+  { id: 'rc2', name: 'sub-first-gpt', description: 'Subscription OAuth first for GPT models', primaryProvider: 'openai', primaryTier: 'oauth-sub', fallbackProvider: 'openai', fallbackTier: 'byok-api', modelPattern: 'gpt-*', protocol: 'openai', priority: 20, isActive: true },
+  { id: 'rc3', name: 'qwen-low-cost', description: 'Qwen DashScope API (cost-effective)', primaryProvider: 'qwen', primaryTier: 'byok-api', modelPattern: 'qwen-*', protocol: 'openai', priority: 30, isActive: true },
+  { id: 'rc4', name: 'anthropic-native', description: 'Native Anthropic protocol for Claude Code/Cursor', primaryProvider: 'anthropic', primaryTier: 'oauth-sub', fallbackProvider: 'anthropic', fallbackTier: 'byok-api', modelPattern: 'claude-*', protocol: 'anthropic', priority: 15, isActive: true },
+  { id: 'rc5', name: 'free-tier-fallback', description: 'Free tier accounts for low-priority tasks', primaryProvider: 'openai', primaryTier: 'free', fallbackProvider: 'qwen', fallbackTier: 'byok-api', modelPattern: 'gpt-4o-mini', protocol: 'openai', priority: 90, isActive: true },
+];
+
+const seedRouterTelemetry: RouterTelemetry = {
+  totalRequests24h: 1247,
+  cacheHits24h: 312,
+  fallbackCount24h: 8,
+  totalSavingsUSD24h: 23.45,
+  totalSavingsPKR24h: 6566,
+  avgLatencyMs: 1450,
+  accountsByTier: { 'oauth-sub': 3, 'browser-cookie': 2, 'byok-api': 2, 'free': 1 },
+};
+
+const seedAccountHealth: AccountHealthInfo[] = [
+  { provider: 'anthropic', tier: 'oauth-sub', status: 'healthy', requestsLastHour: 45, rateLimitRemaining: 955 },
+  { provider: 'anthropic', tier: 'browser-cookie', status: 'healthy', requestsLastHour: 12, rateLimitRemaining: 88 },
+  { provider: 'openai', tier: 'oauth-sub', status: 'healthy', requestsLastHour: 67, rateLimitRemaining: 933 },
+  { provider: 'openai', tier: 'free', status: 'degraded', requestsLastHour: 5, rateLimitRemaining: 3, lastError: 'Rate limit approaching' },
+  { provider: 'qwen', tier: 'byok-api', status: 'healthy', requestsLastHour: 23, rateLimitRemaining: 977 },
+];
+
 const seedReport: MonthlyAuditReport = {
   month: 'January 2026',
   periodStart: '2026-01-01',
@@ -150,6 +193,24 @@ const seedReport: MonthlyAuditReport = {
     { id: 'se4', timestamp: '2026-01-12T10:00:00Z', type: 'key_revoked', userId: 'u1', userName: 'Ahmed Raza', details: 'Revoked key qh_live_old_test_key', severity: 'info' },
     { id: 'se5', timestamp: '2026-01-14T12:00:00Z', type: 'session_expired', userId: 'u1', userName: 'Ahmed Raza', details: 'Seedance browser session expiring in 8 hours', severity: 'warning' },
   ],
+  routerSavings: {
+    totalSavingsUSD: 156.80,
+    totalSavingsPKR: 43904,
+    subscriptionFirstHits: 892,
+    freeTierFallbacks: 45,
+    cacheHits: 312,
+    cachedTokensSaved: 245000,
+    tokenCompressionSaved: 18000,
+    failoverCount: 8,
+    cooldownEvents: 3,
+    avgLatencyReduction: 22,
+    savingsByCategory: {
+      'subscription-first': 89.50,
+      'response-caching': 34.20,
+      'free-tier-fallback': 18.10,
+      'token-compression': 15.00,
+    },
+  },
 };
 
 export const useHubStore = create<HubState>((set, get) => ({
@@ -164,9 +225,29 @@ export const useHubStore = create<HubState>((set, get) => ({
   auditLogs: seedAuditLogs,
   metrics: seedMetrics,
   monthlyReport: seedReport,
+  routerEngine: 'krouter',
+  routerBackends: seedRouterBackends,
+  routerCombos: seedRouterCombos,
+  routerTelemetry: seedRouterTelemetry,
+  accountHealth: seedAccountHealth,
   currentPage: 'dashboard',
   
   setCurrentPage: (page) => set({ currentPage: page }),
+  
+  setRouterEngine: (engine) => set({ routerEngine: engine }),
+  
+  refreshRouterHealth: () => set((state) => ({
+    routerBackends: state.routerBackends.map(rb => ({
+      ...rb,
+      lastHeartbeat: new Date().toISOString(),
+      healthStatus: rb.isActive ? 'healthy' as const : 'unknown' as const,
+    })),
+    routerTelemetry: {
+      ...state.routerTelemetry,
+      totalRequests24h: state.routerTelemetry.totalRequests24h + Math.floor(Math.random() * 10),
+      cacheHits24h: state.routerTelemetry.cacheHits24h + Math.floor(Math.random() * 3),
+    },
+  })),
   
   createTask: (task) => set((state) => ({
     tasks: [...state.tasks, { ...task, id: generateId(), usedCredits: 0, reservedCredits: 0, deliverablesUsed: 0, status: 'active', createdAt: now(), updatedAt: now() } as Task]

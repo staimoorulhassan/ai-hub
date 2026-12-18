@@ -152,7 +152,8 @@ export function GatewayPage() {
       {/* API Tabs */}
       <Tabs
         tabs={[
-          { id: 'chat', label: '💬 Chat Completions' },
+          { id: 'chat', label: '💬 Chat (OpenAI)' },
+          { id: 'messages', label: '💬 Messages (Anthropic)' },
           { id: 'video', label: '🎬 Video Generation' },
           { id: 'models', label: '📋 Models' },
           { id: 'errors', label: '⚠️ Error Codes' },
@@ -194,6 +195,86 @@ export function GatewayPage() {
               )}
             </Card>
           </div>
+        </div>
+      )}
+
+      {/* Anthropic Messages API */}
+      {activeTab === 'messages' && (
+        <div className="space-y-4">
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-gray-900 mb-1">POST /v1/messages</h3>
+            <p className="text-xs text-gray-500 mb-4">Anthropic-native Messages API. Routes through kRouter/CC Switch for Claude Code, Cursor, and coding agents.</p>
+            <CodeBlock code={`curl -X POST "${baseUrl}/messages" \\
+  -H "Authorization: Bearer ${apiKey}" \\
+  -H "Content-Type: application/json" \\
+  -H "anthropic-version: 2023-06-01" \\
+  -d '{
+    "model": "claude-sonnet-4-20250514",
+    "max_tokens": 1024,
+    "system": "You are a helpful coding assistant.",
+    "messages": [
+      {"role": "user", "content": "Write a Python function to sort a list using quicksort."}
+    ]
+  }'`} language="bash" />
+          </Card>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h4 className="text-sm font-semibold text-gray-900">Response (200 OK)</h4>
+                <Badge variant="success">200</Badge>
+              </div>
+              <CodeBlock code={`{
+  "id": "msg_qh_8f3a2b1c",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-4-20250514",
+  "content": [
+    {
+      "type": "text",
+      "text": "Here's a quicksort implementation in Python:\\n\\ndef quicksort(arr):\\n    if len(arr) <= 1:\\n        return arr\\n    pivot = arr[len(arr) // 2]\\n    left = [x for x in arr if x < pivot]\\n    middle = [x for x in arr if x == pivot]\\n    right = [x for x in arr if x > pivot]\\n    return quicksort(left) + middle + quicksort(right)"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "usage": {
+    "input_tokens": 32,
+    "output_tokens": 145,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  }
+}`} language="json" />
+            </Card>
+            <Card className="p-5">
+              <h4 className="text-sm font-semibold text-gray-900 mb-3">Router Routing Logic</h4>
+              <div className="space-y-2 text-xs">
+                <div className="bg-orange-50 p-2 rounded">
+                  <strong>Protocol:</strong> anthropic (native)
+                </div>
+                <div className="bg-orange-50 p-2 rounded">
+                  <strong>Combo:</strong> anthropic-native → oauth-sub first
+                </div>
+                <div className="bg-orange-50 p-2 rounded">
+                  <strong>Fallback:</strong> byok-api if OAuth session expired
+                </div>
+                <div className="bg-purple-50 p-2 rounded">
+                  <strong>Compatible with:</strong> Claude Code, Cursor, Cline, coding agents
+                </div>
+              </div>
+              <div className="mt-4 bg-blue-50 border border-blue-100 rounded-lg p-3">
+                <p className="text-xs text-blue-700">
+                  💡 <strong>CC Switch Ready:</strong> Use the "Open in CC Switch" button in Virtual Keys to auto-configure Claude Code with this Base URL + key.
+                </p>
+              </div>
+            </Card>
+          </div>
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-gray-900 mb-3">Supported Anthropic Headers</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="bg-gray-50 p-2 rounded font-mono">anthropic-version: 2023-06-01</div>
+              <div className="bg-gray-50 p-2 rounded font-mono">x-api-key: qh_live_... (via Authorization)</div>
+              <div className="bg-gray-50 p-2 rounded font-mono">Content-Type: application/json</div>
+              <div className="bg-gray-50 p-2 rounded font-mono">Idempotency-Key: optional</div>
+            </div>
+          </Card>
         </div>
       )}
 

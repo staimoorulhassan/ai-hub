@@ -57,7 +57,25 @@ export function generateCSVReport(report: MonthlyAuditReport, logs: AuditLogEntr
   lines.push(`Failure Rate,${report.errorAnalysis.failureRate}%`);
   lines.push('');
   
-  // Section 6: Full Audit Log
+  // Section 6: Router Efficiency
+  lines.push('=== ROUTER EFFICIENCY & SAVINGS ===');
+  lines.push(`Total Router Savings (USD),$${report.routerSavings.totalSavingsUSD.toFixed(2)}`);
+  lines.push(`Total Router Savings (PKR),₨${report.routerSavings.totalSavingsPKR.toLocaleString()}`);
+  lines.push(`Subscription-First Hits,${report.routerSavings.subscriptionFirstHits}`);
+  lines.push(`Free Tier Fallbacks,${report.routerSavings.freeTierFallbacks}`);
+  lines.push(`Cache Hits,${report.routerSavings.cacheHits}`);
+  lines.push(`Cached Tokens Saved,${report.routerSavings.cachedTokensSaved}`);
+  lines.push(`Token Compression Saved,${report.routerSavings.tokenCompressionSaved}`);
+  lines.push(`Failover Events,${report.routerSavings.failoverCount}`);
+  lines.push(`Cooldown Events,${report.routerSavings.cooldownEvents}`);
+  lines.push('');
+  lines.push('Savings by Category');
+  Object.entries(report.routerSavings.savingsByCategory).forEach(([cat, amount]) => {
+    lines.push(`  ${cat},$${amount.toFixed(2)}`);
+  });
+  lines.push('');
+  
+  // Section 7: Full Audit Log
   lines.push('=== FULL AUDIT LOG ===');
   lines.push('Timestamp,User,Action,Provider,Model,Auth Method,Credits Reserved,Credits Spent,Latency (ms),HTTP Status');
   logs.forEach(log => {
@@ -180,7 +198,40 @@ export function generatePDFReport(report: MonthlyAuditReport): string {
     <tr><td>Overall Failure Rate</td><td>${report.errorAnalysis.failureRate}%</td></tr>
   </table>
   
-  <h2>5. Security & Session Compliance</h2>
+  <h2>5. Router Efficiency & Savings</h2>
+  <div class="summary">
+    <div class="summary-card">
+      <h3>${formatUSD(report.routerSavings.totalSavingsUSD)}</h3>
+      <p>Total Router Savings (USD)</p>
+    </div>
+    <div class="summary-card">
+      <h3>${formatPKR(report.routerSavings.totalSavingsPKR)}</h3>
+      <p>Total Router Savings (PKR)</p>
+    </div>
+    <div class="summary-card">
+      <h3>${report.routerSavings.subscriptionFirstHits}</h3>
+      <p>Subscription-First Hits</p>
+    </div>
+    <div class="summary-card">
+      <h3>${report.routerSavings.cacheHits}</h3>
+      <p>Response Cache Hits</p>
+    </div>
+  </div>
+  <table>
+    <tr><th>Savings Category</th><th>Amount (USD)</th></tr>
+    ${Object.entries(report.routerSavings.savingsByCategory).map(([cat, amount]) => `
+    <tr>
+      <td>${cat}</td>
+      <td>${formatUSD(amount)}</td>
+    </tr>`).join('')}
+    <tr style="font-weight:bold">
+      <td>Total</td>
+      <td>${formatUSD(report.routerSavings.totalSavingsUSD)}</td>
+    </tr>
+  </table>
+  <p><strong>Failover Events:</strong> ${report.routerSavings.failoverCount} | <strong>Cooldown Events:</strong> ${report.routerSavings.cooldownEvents} | <strong>Cached Tokens Saved:</strong> ${report.routerSavings.cachedTokensSaved.toLocaleString()}</p>
+  
+  <h2>6. Security & Session Compliance</h2>
   <table>
     <tr><th>Timestamp</th><th>Type</th><th>User</th><th>Details</th><th>Severity</th></tr>
     ${report.securityLog.map(e => `

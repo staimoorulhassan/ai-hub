@@ -67,6 +67,7 @@ export function AuditPage() {
       <Tabs
         tabs={[
           { id: 'overview', label: '📊 Overview' },
+          { id: 'router', label: '🔀 Router Efficiency' },
           { id: 'spend', label: '💰 Spend Analysis' },
           { id: 'subscriptions', label: '📋 Subscriptions' },
           { id: 'deliverables', label: '🎯 Cost/Deliverable' },
@@ -157,6 +158,122 @@ export function AuditPage() {
                 <Bar dataKey="credits" fill="#3b82f6" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </Card>
+        </div>
+      )}
+
+      {/* Router Efficiency Tab */}
+      {activeTab === 'router' && (
+        <div className="space-y-6">
+          {/* Router Savings Summary */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <Card className="p-4 text-center bg-gradient-to-br from-emerald-50 to-emerald-100">
+              <p className="text-2xl font-bold text-emerald-700">{formatUSD(monthlyReport.routerSavings.totalSavingsUSD)}</p>
+              <p className="text-xs text-emerald-600 mt-1">Total Router Savings</p>
+              <p className="text-xs text-emerald-500">{formatPKR(monthlyReport.routerSavings.totalSavingsPKR)}</p>
+            </Card>
+            <Card className="p-4 text-center">
+              <p className="text-2xl font-bold text-blue-600">{monthlyReport.routerSavings.subscriptionFirstHits}</p>
+              <p className="text-xs text-gray-500 mt-1">Subscription-First Hits</p>
+              <p className="text-xs text-gray-400">Used OAuth subs instead of API</p>
+            </Card>
+            <Card className="p-4 text-center">
+              <p className="text-2xl font-bold text-violet-600">{monthlyReport.routerSavings.cacheHits}</p>
+              <p className="text-xs text-gray-500 mt-1">Cache Hits</p>
+              <p className="text-xs text-gray-400">{(monthlyReport.routerSavings.cachedTokensSaved / 1000).toFixed(0)}K tokens saved</p>
+            </Card>
+            <Card className="p-4 text-center">
+              <p className="text-2xl font-bold text-amber-600">{monthlyReport.routerSavings.failoverCount}</p>
+              <p className="text-xs text-gray-500 mt-1">Failover Events</p>
+              <p className="text-xs text-gray-400">{monthlyReport.routerSavings.cooldownEvents} cooldowns</p>
+            </Card>
+          </div>
+
+          {/* Savings Breakdown */}
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-gray-900 mb-4">Savings by Category</h3>
+            <div className="space-y-3">
+              {Object.entries(monthlyReport.routerSavings.savingsByCategory).map(([category, amount]) => {
+                const total = monthlyReport.routerSavings.totalSavingsUSD;
+                const pct = (amount / total * 100).toFixed(1);
+                const labels: Record<string, string> = {
+                  'subscription-first': '🟢 Subscription-First Routing',
+                  'response-caching': '🔵 Response Caching',
+                  'free-tier-fallback': '🟡 Free Tier Fallbacks',
+                  'token-compression': '🟣 Token Compression',
+                };
+                return (
+                  <div key={category} className="flex items-center gap-4">
+                    <div className="w-48 text-sm text-gray-700">{labels[category] || category}</div>
+                    <div className="flex-1">
+                      <div className="w-full bg-gray-100 rounded-full h-2.5">
+                        <div className="bg-blue-500 h-2.5 rounded-full" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                    <div className="w-24 text-right">
+                      <span className="text-sm font-medium text-gray-900">{formatUSD(amount)}</span>
+                      <span className="text-xs text-gray-500 ml-1">({pct}%)</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Failover & Cooldown Log */}
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-gray-900 mb-4">Failover & Cooldown Events</h3>
+            <Table headers={['Timestamp', 'Provider', 'From Tier', 'To Tier', 'Reason', 'Duration']}>
+              <tr className="hover:bg-gray-50">
+                <td className="px-4 py-2.5 text-xs text-gray-500">2026-01-14 11:23</td>
+                <td className="px-4 py-2.5 text-xs font-medium">Anthropic</td>
+                <td className="px-4 py-2.5"><Badge variant="success">oauth-sub</Badge></td>
+                <td className="px-4 py-2.5"><Badge variant="warning">byok-api</Badge></td>
+                <td className="px-4 py-2.5 text-xs text-gray-600">OAuth session expired</td>
+                <td className="px-4 py-2.5 text-xs text-gray-500">4 min</td>
+              </tr>
+              <tr className="hover:bg-gray-50">
+                <td className="px-4 py-2.5 text-xs text-gray-500">2026-01-13 22:15</td>
+                <td className="px-4 py-2.5 text-xs font-medium">OpenAI</td>
+                <td className="px-4 py-2.5"><Badge variant="default">free</Badge></td>
+                <td className="px-4 py-2.5"><Badge variant="warning">byok-api</Badge></td>
+                <td className="px-4 py-2.5 text-xs text-gray-600">Free tier rate limit</td>
+                <td className="px-4 py-2.5 text-xs text-gray-500">12 min</td>
+              </tr>
+              <tr className="hover:bg-gray-50">
+                <td className="px-4 py-2.5 text-xs text-gray-500">2026-01-12 09:45</td>
+                <td className="px-4 py-2.5 text-xs font-medium">OpenAI</td>
+                <td className="px-4 py-2.5"><Badge variant="success">oauth-sub</Badge></td>
+                <td className="px-4 py-2.5"><Badge variant="default">free</Badge></td>
+                <td className="px-4 py-2.5 text-xs text-gray-600">Subscription cooldown</td>
+                <td className="px-4 py-2.5 text-xs text-gray-500">1 min</td>
+              </tr>
+            </Table>
+          </Card>
+
+          {/* Subscription Flags */}
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold text-gray-900 mb-3">Subscription Renewal Flags</h3>
+            <div className="space-y-2">
+              {monthlyReport.subscriptionUtilization.filter(s => s.usagePercent < 15).map((sub, i) => (
+                <div key={i} className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
+                  <div>
+                    <p className="text-sm font-medium text-red-900">{sub.accountLabel} — {sub.usagePercent}% utilized</p>
+                    <p className="text-xs text-red-600">Below 15% threshold. Consider cancellation or downgrade.</p>
+                  </div>
+                  <Badge variant="danger">{sub.recommendation.toUpperCase()}</Badge>
+                </div>
+              ))}
+              {monthlyReport.subscriptionUtilization.filter(s => s.usagePercent >= 15).map((sub, i) => (
+                <div key={i} className="flex items-center justify-between p-3 bg-emerald-50 rounded-lg">
+                  <div>
+                    <p className="text-sm font-medium text-emerald-900">{sub.accountLabel} — {sub.usagePercent}% utilized</p>
+                    <p className="text-xs text-emerald-600">Healthy utilization. Router is leveraging this subscription effectively.</p>
+                  </div>
+                  <Badge variant="success">KEEP</Badge>
+                </div>
+              ))}
+            </div>
           </Card>
         </div>
       )}

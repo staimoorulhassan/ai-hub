@@ -126,10 +126,10 @@ export function ApiKeysPage() {
         </Table>
       </Card>
 
-      {/* Key Format Explanation */}
+      {/* Key Format Explanation + CC Switch Export */}
       <Card className="p-5">
-        <h3 className="text-sm font-semibold text-gray-900 mb-3">🔐 Key Security Architecture</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <h3 className="text-sm font-semibold text-gray-900 mb-3">🔐 Key Security & Client Export</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <div className="bg-blue-50 rounded-lg p-3">
             <p className="text-xs font-semibold text-blue-800 mb-1">Prefix: qh_live_</p>
             <p className="text-xs text-blue-600">Identifies as Quantum Hub key. Never reveals upstream provider.</p>
@@ -141,6 +141,54 @@ export function ApiKeysPage() {
           <div className="bg-emerald-50 rounded-lg p-3">
             <p className="text-xs font-semibold text-emerald-800 mb-1">Credential Isolation</p>
             <p className="text-xs text-emerald-600">Upstream OAuth tokens & API keys never exposed to end users.</p>
+          </div>
+        </div>
+        
+        {/* CC Switch / Client Export Section */}
+        <div className="border-t border-gray-100 pt-4">
+          <h4 className="text-sm font-semibold text-gray-900 mb-3">🚀 Quick Client Configuration</h4>
+          <p className="text-xs text-gray-500 mb-3">Export your Base URL + Virtual Key for instant setup in Claude Code, Cursor, or any OpenAI-compatible client.</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Button variant="secondary" size="sm" onClick={() => {
+              const text = `Base URL: https://ai-hub.quantumhorizons.com/v1\nAPI Key: ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}\n\n# OpenAI-compatible endpoint\ncurl https://ai-hub.quantumhorizons.com/v1/chat/completions \\\n  -H "Authorization: Bearer ${virtualKeys.find(k => k.isActive)?.key || 'qh_live_...'}" \\\n  -d '{"model":"claude-sonnet-4-20250514","messages":[{"role":"user","content":"Hello"}]}'`;
+              navigator.clipboard.writeText(text);
+              alert('✅ Base URL + Key copied to clipboard!');
+            }}>
+              📋 Copy Base URL + Key
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => {
+              const activeKey = virtualKeys.find(k => k.isActive);
+              const config = {
+                base_url: "https://ai-hub.quantumhorizons.com/v1",
+                api_key: activeKey?.key || "qh_live_...",
+                models: activeKey?.allowedModels || ["claude-sonnet-4-20250514"],
+                protocol: "openai",
+                router_combo: "sub-first-claude",
+                organization: "Quantum Horizons Pvt Ltd",
+              };
+              const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'quantum-ai-hub-config.json';
+              a.click();
+              URL.revokeObjectURL(url);
+            }}>
+              📄 Export JSON Config
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => {
+              const activeKey = virtualKeys.find(k => k.isActive);
+              const deepLink = `ccswitch://configure?base_url=${encodeURIComponent('https://ai-hub.quantumhorizons.com/v1')}&api_key=${encodeURIComponent(activeKey?.key || 'qh_live_...')}&models=${encodeURIComponent((activeKey?.allowedModels || ['claude-sonnet-4-20250514']).join(','))}&name=Quantum%20AI%20Hub`;
+              navigator.clipboard.writeText(deepLink);
+              alert(`✅ CC Switch deep-link copied!\n\n${deepLink.substring(0, 80)}...\n\nPaste this in CC Switch to auto-configure.`);
+            }}>
+              🔗 Open in CC Switch
+            </Button>
+          </div>
+          <div className="mt-3 bg-gray-50 rounded-lg p-3">
+            <p className="text-xs text-gray-600 font-mono">
+              ccswitch://configure?base_url=https://ai-hub.quantumhorizons.com/v1&api_key=qh_live_...&models=claude-sonnet-4-20250514,gpt-4o
+            </p>
           </div>
         </div>
       </Card>

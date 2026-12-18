@@ -190,6 +190,22 @@ export interface MonthlyAuditReport {
   costPerDeliverable: CostPerDeliverable[];
   errorAnalysis: ErrorAnalysis;
   securityLog: SecurityEvent[];
+  // Router telemetry
+  routerSavings: RouterSavingsReport;
+}
+
+export interface RouterSavingsReport {
+  totalSavingsUSD: number;
+  totalSavingsPKR: number;
+  subscriptionFirstHits: number;
+  freeTierFallbacks: number;
+  cacheHits: number;
+  cachedTokensSaved: number;
+  tokenCompressionSaved: number;
+  failoverCount: number;
+  cooldownEvents: number;
+  avgLatencyReduction: number; // percentage
+  savingsByCategory: Record<string, number>;
 }
 
 export interface SubscriptionUtilization {
@@ -225,6 +241,56 @@ export interface SecurityEvent {
   userName: string;
   details: string;
   severity: 'info' | 'warning' | 'critical';
+}
+
+// --- Router Backend ---
+export type RouterEngineType = 'krouter' | 'ccswitch' | 'litellm' | 'direct';
+export type AccountTier = 'oauth-sub' | 'browser-cookie' | 'free' | 'byok-api';
+
+export interface RouterBackend {
+  id: string;
+  name: string;
+  engineType: RouterEngineType;
+  internalUrl: string;
+  isActive: boolean;
+  healthStatus: 'healthy' | 'degraded' | 'down' | 'unknown';
+  lastHeartbeat?: string;
+  supportedProviders: string[];
+  supportedProtocols: string[];
+}
+
+export interface RouterCombo {
+  id: string;
+  name: string;
+  description: string;
+  primaryProvider: string;
+  primaryTier: AccountTier;
+  fallbackProvider?: string;
+  fallbackTier?: AccountTier;
+  modelPattern: string;
+  protocol: string;
+  priority: number;
+  isActive: boolean;
+}
+
+export interface RouterTelemetry {
+  totalRequests24h: number;
+  cacheHits24h: number;
+  fallbackCount24h: number;
+  totalSavingsUSD24h: number;
+  totalSavingsPKR24h: number;
+  avgLatencyMs: number;
+  accountsByTier: Record<string, number>;
+}
+
+export interface AccountHealthInfo {
+  provider: ProviderType;
+  tier: string;
+  status: 'healthy' | 'degraded' | 'down' | 'cooldown';
+  requestsLastHour: number;
+  rateLimitRemaining: number;
+  cooldownUntil?: string;
+  lastError?: string;
 }
 
 // --- API Gateway Request/Response ---

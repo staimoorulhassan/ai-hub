@@ -25,9 +25,77 @@ services:
     restart: unless-stopped
     networks:
       - quantum-net
+      - quantum-internal
+
+  # ──────────────────────────────────────────
+  # kRouter Backend: LLM Routing Engine
+  # Internal-only, zero public port exposure
+  # Handles OAuth/cookie rotation, fallback combos
+  # ──────────────────────────────────────────
+  krouter-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.krouter
+    ports: []  # NO public exposure — internal only
+    environment:
+      - ROUTER_PORT=20128
+      - ROUTER_ENGINE=${ROUTER_ENGINE:-krouter}
+      - INTERNAL_ROUTER_TOKEN=${INTERNAL_ROUTER_TOKEN}
+      - DATABASE_URL=postgresql://quantum:quantum_secret@postgres:5432/quantum_hub
+      - REDIS_URL=redis://redis:6379
+      - VAULT_MASTER_KEY=${VAULT_MASTER_KEY}
+      - LOG_LEVEL=info
+      - CACHE_TTL_SECONDS=300
+      - FALLBACK_COOLDOWN_SECONDS=60
+      - MAX_RETRY_ATTEMPTS=3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - quantum-internal  # Only accessible by gateway
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:20128/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ──────────────────────────────────────────
+  # CC Switch (Optional Alternative Router)
+  # Activate via ROUTER_ENGINE=ccswitch
+  # ──────────────────────────────────────────
+  cc-switch:
+    build:
+      context: .
+      dockerfile: Dockerfile.ccswitch
+    profiles:
+      - ccswitch  # Only started when profile active
+    ports: []  # NO public exposure
+    environment:
+      - SWITCH_PORT=17666
+      - INTERNAL_ROUTER_TOKEN=${INTERNAL_ROUTER_TOKEN}
+      - DATABASE_URL=postgresql://quantum:quantum_secret@postgres:5432/quantum_hub
+      - REDIS_URL=redis://redis:6379
+      - VAULT_MASTER_KEY=${VAULT_MASTER_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - quantum-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:17666/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 
   # ──────────────────────────────────────────
   # API Gateway: Fastify + Credit Ledger
+  # Bridges public traffic → internal router
   # ──────────────────────────────────────────
   gateway:
     build:
@@ -46,14 +114,22 @@ services:
       - USD_TO_PKR_RATE=280
       - JWT_SECRET=${JWT_SECRET}
       - CORS_ORIGIN=http://localhost:3000
+      # Router Configuration
+      - ROUTER_ENGINE=${ROUTER_ENGINE:-krouter}
+      - KROUTER_INTERNAL_URL=http://krouter-backend:20128
+      - CCSWITCH_INTERNAL_URL=http://cc-switch:17666
+      - INTERNAL_ROUTER_TOKEN=${INTERNAL_ROUTER_TOKEN}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      krouter-backend:
+        condition: service_healthy
     restart: unless-stopped
     networks:
-      - quantum-net
+      - quantum-net       # Public-facing
+      - quantum-internal  # Router communication
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
       interval: 30s
@@ -173,3 +249,6 @@ volumes:
 networks:
   quantum-net:
     driver: bridge
+  quantum-internal:
+    driver: bridge
+    internal: true  # No outbound internet — pure internal communication
