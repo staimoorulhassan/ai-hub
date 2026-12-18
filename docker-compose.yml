@@ -1,0 +1,175 @@
+# ============================================================
+# Quantum AI Hub — Docker Compose Deployment
+# Quantum Horizons Pvt Ltd
+# ============================================================
+# Usage: docker compose up -d
+# ============================================================
+
+version: '3.9'
+
+services:
+  # ──────────────────────────────────────────
+  # Frontend: Next.js Dashboard (Production)
+  # ──────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://gateway:4000
+      - NEXT_PUBLIC_GATEWAY_BASE_URL=https://ai-hub.quantumhorizons.com/v1
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    networks:
+      - quantum-net
+
+  # ──────────────────────────────────────────
+  # API Gateway: Fastify + Credit Ledger
+  # ──────────────────────────────────────────
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - DATABASE_URL=postgresql://quantum:quantum_secret@postgres:5432/quantum_hub
+      - REDIS_URL=redis://redis:6379
+      - VAULT_MASTER_KEY=${VAULT_MASTER_KEY}
+      - GATEWAY_BASE_URL=https://ai-hub.quantumhorizons.com/v1
+      - CREDIT_TO_USD_RATE=0.50
+      - USD_TO_PKR_RATE=280
+      - JWT_SECRET=${JWT_SECRET}
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - quantum-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ──────────────────────────────────────────
+  # PostgreSQL: ACID Credit Ledger + Audit
+  # ──────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=quantum
+      - POSTGRES_PASSWORD=quantum_secret
+      - POSTGRES_DB=quantum_hub
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docs/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    restart: unless-stopped
+    networks:
+      - quantum-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quantum -d quantum_hub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ──────────────────────────────────────────
+  # Redis: Rate Limiting + BullMQ Job Queues
+  # ──────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
+    networks:
+      - quantum-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ──────────────────────────────────────────
+  # Playwright Workers: Browser Session Bridge
+  # ──────────────────────────────────────────
+  playwright:
+    build:
+      context: .
+      dockerfile: Dockerfile.playwright
+    environment:
+      - WORKER_COUNT=3
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://quantum:quantum_secret@postgres:5432/quantum_hub
+      - VAULT_MASTER_KEY=${VAULT_MASTER_KEY}
+      - SESSION_HEALTH_INTERVAL=30
+      - HEADLESS=true
+      - CHROMIUM_FLAGS=--no-sandbox --disable-dev-shm-usage
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    networks:
+      - quantum-net
+    shm_size: '2gb'
+
+  # ──────────────────────────────────────────
+  # BullMQ Worker: Async Video Job Processing
+  # ──────────────────────────────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    command: ["node", "dist/workers/video-worker.js"]
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://quantum:quantum_secret@postgres:5432/quantum_hub
+      - REDIS_URL=redis://redis:6379
+      - VAULT_MASTER_KEY=${VAULT_MASTER_KEY}
+      - CONCURRENCY=5
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    networks:
+      - quantum-net
+
+  # ──────────────────────────────────────────
+  # Nginx: Reverse Proxy + SSL Termination
+  # ──────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - frontend
+      - gateway
+    restart: unless-stopped
+    networks:
+      - quantum-net
+
+volumes:
+  pgdata:
+    driver: local
+  redisdata:
+    driver: local
+
+networks:
+  quantum-net:
+    driver: bridge
