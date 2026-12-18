@@ -4,11 +4,13 @@
 // Supports: 9:16 vertical, native audio, 480p-4K, async polling
 // ============================================================
 
-import { estimateVideoCredits, preflightCheck } from './creditLedger';
+import { v4 as uuid } from 'uuid';
+import { estimateVideoCredits } from './creditLedger';
 
 // --- Seedance 2.5 Provider Adapter ---
 
 export interface SeedanceVideoRequest {
+  model?: 'seedance-2.5' | 'seedance-2.5-pro';
   prompt: string;
   duration: number; // 5-60 seconds
   resolution: '480p' | '720p' | '1080p' | '4k';
@@ -43,42 +45,8 @@ export interface SeedanceTaskStatus {
   error?: string;
 }
 
-// Credit cost matrix for Seedance 2.5
-const SEEDANCE_CREDIT_MATRIX: Record<string, Record<string, number>> = {
-  '480p': { '5': 12, '10': 18, '15': 24, '30': 36, '60': 60 },
-  '720p': { '5': 20, '10': 30, '15': 36, '30': 54, '60': 90 },
-  '1080p': { '5': 32, '10': 40, '15': 48, '30': 80, '60': 130 },
-  '4k': { '5': 80, '10': 100, '15': 120, '30': 200, '60': 320 },
-};
-
-export function calculateSeedanceCredits(
-  resolution: string,
-  duration: number
-): number {
-  const resMatrix = SEEDANCE_CREDIT_MATRIX[resolution];
-  if (!resMatrix) return 48; // default to 1080p/15s
-  
-  const durationKey = String(duration);
-  if (resMatrix[durationKey]) return resMatrix[durationKey];
-  
-  // Interpolate for non-standard durations
-  const durations = Object.keys(resMatrix).map(Number).sort((a, b) => a - b);
-  let lower = durations[0];
-  let upper = durations[durations.length - 1];
-  
-  for (let i = 0; i < durations.length - 1; i++) {
-    if (duration >= durations[i] && duration <= durations[i + 1]) {
-      lower = durations[i];
-      upper = durations[i + 1];
-      break;
-    }
-  }
-  
-  const lowerCost = resMatrix[String(lower)];
-  const upperCost = resMatrix[String(upper)];
-  const ratio = (duration - lower) / (upper - lower);
-  
-  return Math.round(lowerCost + (upperCost - lowerCost) * ratio);
+export function calculateSeedanceCredits(resolution: string, duration: number): number {
+  return estimateVideoCredits('seedance-2.5', duration, resolution);
 }
 
 // Task Cap Enforcer
@@ -129,10 +97,28 @@ export function enforceTaskCap(
   };
 }
 
+interface SimulatedJob {
+  input: string;
+  accepted: SeedanceVideoResponse;
+  createdAt: number;
+  completesAt: number;
+  duration: number;
+  resolution: SeedanceVideoRequest['resolution'];
+  aspectRatio: SeedanceVideoRequest['aspect_ratio'];
+}
+
+type SeedanceStatusResult = SeedanceTaskStatus | {
+  task_id: string;
+  status: 'not_found';
+  error: string;
+};
+
 // Seedance API Client (simulated)
 export class SeedanceAdapter {
   private baseUrl: string;
   private sessionToken: string | null = null;
+  private jobs = new Map<string, SimulatedJob>();
+  private acceptedByKey = new Map<string, SimulatedJob>();
   
   constructor(baseUrl: string = 'https://api.seedance.bytedance.com/v1') {
     this.baseUrl = baseUrl;
@@ -144,48 +130,62 @@ export class SeedanceAdapter {
   }
   
   async submitVideo(request: SeedanceVideoRequest): Promise<SeedanceVideoResponse> {
-    const credits = calculateSeedanceCredits(request.resolution, request.duration);
-    
-    // Simulate API call to Seedance/Dreamina
-    const taskId = `vid_task_${Math.random().toString(36).substring(2, 10)}`;
-    const estimatedCompletion = new Date(Date.now() + (request.duration * 60000)).toISOString();
-    
-    return {
-      task_id: taskId,
+    const { duration, resolution, aspect_ratio, idempotency_key, model = 'seedance-2.5' } = request;
+    if (!Number.isFinite(duration) || duration < 5 || duration > 60) {
+      throw new RangeError('Seedance duration must be between 5 and 60 seconds.');
+    }
+
+    const input = JSON.stringify({
+      model, duration, resolution, aspect_ratio,
+      prompt: request.prompt, mode: request.mode,
+      reference_image_url: request.reference_image_url, reference_video_url: request.reference_video_url,
+      generate_audio: request.generate_audio, webhook_url: request.webhook_url,
+    });
+    const existing = this.acceptedByKey.get(idempotency_key);
+    if (existing) {
+      if (existing.input !== input) throw new Error('Seedance idempotency key was already used with different input.');
+      return { ...existing.accepted };
+    }
+
+    const createdAt = Date.now();
+    const completesAt = createdAt + duration * 60000;
+    const accepted: SeedanceVideoResponse = {
+      task_id: `vid_task_${uuid()}`,
       status: 'queued',
-      estimated_completion: estimatedCompletion,
-      credits_reserved: credits,
+      estimated_completion: new Date(completesAt).toISOString(),
+      credits_reserved: estimateVideoCredits(model, duration, resolution),
     };
+    const job = { input, accepted, createdAt, completesAt, duration, resolution, aspectRatio: aspect_ratio };
+    this.jobs.set(accepted.task_id, job);
+    this.acceptedByKey.set(idempotency_key, job);
+    return { ...accepted };
   }
-  
-  async pollStatus(taskId: string): Promise<SeedanceTaskStatus> {
-    // Simulate polling the Seedance API
-    // In production: GET ${this.baseUrl}/tasks/${taskId}
+
+  async pollStatus(taskId: string): Promise<SeedanceStatusResult> {
+    const job = this.jobs.get(taskId);
+    if (!job) return { task_id: taskId, status: 'not_found', error: 'Seedance task not found.' };
+
+    const now = Date.now();
+    const completed = now >= job.completesAt;
     return {
       task_id: taskId,
-      status: 'processing',
-      progress_percent: 45,
-      duration: 15,
-      resolution: '1080p',
-      aspect_ratio: '9:16',
-      credits_spent: 0,
-      created_at: new Date().toISOString(),
+      status: completed ? 'completed' : 'processing',
+      progress_percent: completed ? 100 : Math.max(0, Math.floor((now - job.createdAt) * 100 / (job.completesAt - job.createdAt))),
+      duration: job.duration,
+      resolution: job.resolution,
+      aspect_ratio: job.aspectRatio,
+      credits_spent: completed ? job.accepted.credits_reserved : 0,
+      created_at: new Date(job.createdAt).toISOString(),
+      ...(completed ? {
+        output_url: `https://cdn.seedance.com/videos/${taskId}.mp4`,
+        thumbnail_url: `https://cdn.seedance.com/videos/${taskId}_thumb.jpg`,
+        completed_at: job.accepted.estimated_completion,
+      } : {}),
     };
   }
-  
-  async getCompletedTask(taskId: string): Promise<SeedanceTaskStatus> {
-    return {
-      task_id: taskId,
-      status: 'completed',
-      output_url: `https://cdn.seedance.com/videos/${taskId}.mp4`,
-      thumbnail_url: `https://cdn.seedance.com/videos/${taskId}_thumb.jpg`,
-      duration: 15,
-      resolution: '1080p',
-      aspect_ratio: '9:16',
-      credits_spent: 48,
-      created_at: new Date(Date.now() - 900000).toISOString(),
-      completed_at: new Date().toISOString(),
-    };
+
+  async getCompletedTask(taskId: string): Promise<SeedanceStatusResult> {
+    return this.pollStatus(taskId);
   }
 }
 

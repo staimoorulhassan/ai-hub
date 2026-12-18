@@ -3,7 +3,11 @@
 -- Quantum Horizons Pvt Ltd
 -- ============================================================
 -- ACID-compliant credit ledger with append-only audit logs
--- Run: npx prisma db push (via Prisma ORM)
+-- From the repository root, apply to an empty PostgreSQL database:
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/schema.sql
+-- Compose applies this file automatically when initializing a fresh Postgres volume.
+-- After the base schema, apply the router migration separately:
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/migrations/002_router_backends.sql
 -- ============================================================
 
 -- ========================================
@@ -353,19 +357,18 @@ FROM credit_ledger cl
 JOIN tasks t ON cl.task_id = t.id
 GROUP BY month, cl.provider, cl.model, t.department, t.name;
 
--- Subscription utilization view
+-- Provider utilization for providers with at least one active account.
+-- Ledger entries do not identify the serving account.
 CREATE OR REPLACE VIEW subscription_utilization AS
 SELECT
-    pa.provider,
-    pa.label AS account_label,
-    pa.status,
-    pa.last_health_check,
-    COALESCE(SUM(cl.amount), 0) AS monthly_credits_used,
+    active.provider,
+    COALESCE(SUM(cl.amount) FILTER (
+        WHERE cl.entry_type = 'debit' AND cl.status = 'completed'
+    ), 0) AS monthly_credits_used,
     COUNT(DISTINCT cl.task_id) AS active_tasks,
     COUNT(DISTINCT vak.id) AS active_keys
-FROM provider_accounts pa
-LEFT JOIN credit_ledger cl ON cl.provider = pa.provider
+FROM (SELECT DISTINCT provider FROM provider_accounts WHERE status = 'active') active
+LEFT JOIN credit_ledger cl ON cl.provider = active.provider
     AND cl.created_at >= DATE_TRUNC('month', CURRENT_DATE)
 LEFT JOIN virtual_api_keys vak ON vak.id = cl.virtual_key_id AND vak.is_active = true
-WHERE pa.status = 'active'
-GROUP BY pa.id, pa.provider, pa.label, pa.status, pa.last_health_check;
+GROUP BY active.provider;

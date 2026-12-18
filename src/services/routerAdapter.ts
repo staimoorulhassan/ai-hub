@@ -3,7 +3,8 @@
 // Pluggable Backend AI Router Plane (kRouter / CC Switch)
 // ============================================================
 
-import type { ProviderType, AuthMethod } from '../types';
+import type { ProviderType } from '../types';
+import { useHubStore } from '../store';
 
 // --- Router Adapter Interface ---
 export interface RouterAdapter {
@@ -154,6 +155,20 @@ export interface RouterTelemetry {
   accounts_by_tier: Record<string, number>;
 }
 
+function modelsForCombo(name: string, catalog: RouterModel[]): RouterModel[] {
+  const combo = useHubStore.getState().routerCombos.find(combo => combo.name === name && combo.isActive);
+  if (!combo) throw new Error(`Unsupported routing combo: ${name}`);
+
+  const pattern = combo.modelPattern.split('*')
+    .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  const matchesModel = new RegExp(`^${pattern}$`);
+  const models = catalog.filter(model =>
+    model.provider === combo.primaryProvider && model.protocol === combo.protocol && matchesModel.test(model.id)
+  );
+  if (models.length === 0) throw new Error(`No models supported for routing combo: ${name}`);
+  return models;
+}
+
 // --- kRouter Adapter Implementation ---
 export class KRouterAdapter implements RouterAdapter {
   readonly name = 'kRouter';
@@ -209,7 +224,7 @@ export class KRouterAdapter implements RouterAdapter {
         prompt_tokens: 150,
         completion_tokens: 80,
         total_tokens: 230,
-        cached_tokens: Math.random() > 0.7 ? 50 : 0,
+        cached_tokens: response._router.cache_hit ? 50 : 0,
       },
       _router: response._router,
     };
@@ -226,20 +241,20 @@ export class KRouterAdapter implements RouterAdapter {
         input_tokens: 120,
         output_tokens: 90,
         cache_creation_input_tokens: 0,
-        cache_read_input_tokens: Math.random() > 0.7 ? 40 : 0,
+        cache_read_input_tokens: response._router.cache_hit ? 40 : 0,
       },
       _router: response._router,
     };
   }
   
   async listModels(combo: string): Promise<RouterModel[]> {
-    return [
+    return modelsForCombo(combo, [
       { id: 'claude-sonnet-4-20250514', provider: 'anthropic', protocol: 'openai', context_window: 200000, available: true },
       { id: 'claude-opus-4-20250514', provider: 'anthropic', protocol: 'openai', context_window: 200000, available: true },
       { id: 'gpt-4o', provider: 'openai', protocol: 'openai', context_window: 128000, available: true },
       { id: 'gpt-4o-mini', provider: 'openai', protocol: 'openai', context_window: 128000, available: true },
       { id: 'qwen-max', provider: 'qwen', protocol: 'openai', context_window: 32000, available: true },
-    ];
+    ]);
   }
   
   async getAccountHealth(): Promise<AccountHealth[]> {
@@ -343,7 +358,7 @@ export class CCSwitchAdapter implements RouterAdapter {
         prompt_tokens: 150,
         completion_tokens: 80,
         total_tokens: 230,
-        cached_tokens: Math.random() > 0.6 ? 60 : 0,
+        cached_tokens: response._router.cache_hit ? 60 : 0,
       },
       _router: response._router,
     };
@@ -360,19 +375,19 @@ export class CCSwitchAdapter implements RouterAdapter {
         input_tokens: 120,
         output_tokens: 90,
         cache_creation_input_tokens: 0,
-        cache_read_input_tokens: Math.random() > 0.6 ? 45 : 0,
+        cache_read_input_tokens: response._router.cache_hit ? 45 : 0,
       },
       _router: response._router,
     };
   }
   
   async listModels(combo: string): Promise<RouterModel[]> {
-    return [
+    return modelsForCombo(combo, [
       { id: 'claude-sonnet-4-20250514', provider: 'anthropic', protocol: 'anthropic', context_window: 200000, available: true },
       { id: 'claude-opus-4-20250514', provider: 'anthropic', protocol: 'anthropic', context_window: 200000, available: true },
       { id: 'gpt-4o', provider: 'openai', protocol: 'openai', context_window: 128000, available: true },
       { id: 'o3-mini', provider: 'openai', protocol: 'openai', context_window: 200000, available: true },
-    ];
+    ]);
   }
   
   async getAccountHealth(): Promise<AccountHealth[]> {

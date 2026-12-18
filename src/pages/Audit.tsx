@@ -3,12 +3,12 @@ import { useHubStore } from '../store';
 import { Card, Badge, Button, Tabs, Table, ProgressBar } from '../components/ui';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 import { formatUSD, formatPKR, creditsToUSD } from '../services/creditLedger';
-import { downloadPDF, downloadCSV } from '../services/auditExport';
+import { downloadPrintableHTML, downloadCSV } from '../services/auditExport';
 
 export function AuditPage() {
   const { auditLogs, monthlyReport, tasks, providers, virtualKeys, metrics } = useHubStore();
   const [activeTab, setActiveTab] = useState('overview');
-  const [exportFormat, setExportFormat] = useState<'pdf' | 'csv' | 'xlsx'>('pdf');
+  const [exportFormat, setExportFormat] = useState<'html' | 'csv' | 'xlsx'>('html');
 
   const COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4'];
 
@@ -40,29 +40,33 @@ export function AuditPage() {
         <div className="flex items-center gap-3">
           <Badge variant="info">📅 January 2026</Badge>
           <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5">
-            {(['pdf', 'csv', 'xlsx'] as const).map(fmt => (
+            {(['html', 'csv', 'xlsx'] as const).map(fmt => (
               <button
                 key={fmt}
                 onClick={() => setExportFormat(fmt)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${exportFormat === fmt ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}
               >
-                {fmt.toUpperCase()}
+                {fmt === 'html' ? 'Printable HTML' : fmt.toUpperCase()}
               </button>
             ))}
           </div>
           <Button onClick={() => {
-            if (exportFormat === 'pdf') {
-              downloadPDF(monthlyReport);
+            if (exportFormat === 'html') {
+              downloadPrintableHTML(monthlyReport);
             } else if (exportFormat === 'csv') {
               downloadCSV(monthlyReport, auditLogs);
             } else {
               downloadCSV(monthlyReport, auditLogs); // XLSX falls back to CSV in browser
             }
           }}>
-            📥 Export Report
+            {exportFormat === 'html' ? '📥 Download Printable HTML' : '📥 Export Report'}
           </Button>
         </div>
       </div>
+
+      {exportFormat === 'html' && (
+        <p className="text-sm text-gray-500">For PDF submission, open the HTML file and choose Print → Save as PDF.</p>
+      )}
 
       <Tabs
         tabs={[

@@ -8,12 +8,10 @@ import type { Task, LedgerEntry, LedgerEntryType, LedgerStatus } from '../types'
 // Credit cost estimation table
 export const CREDIT_COSTS: Record<string, Record<string, number>> = {
   'seedance-2.5': {
-    '480p_5s': 12,
-    '480p_15s': 24,
-    '720p_15s': 36,
-    '1080p_15s': 48,
-    '1080p_30s': 80,
-    '4k_15s': 120,
+    '480p_5s': 12, '480p_10s': 18, '480p_15s': 24, '480p_30s': 36, '480p_60s': 60,
+    '720p_5s': 20, '720p_10s': 30, '720p_15s': 36, '720p_30s': 54, '720p_60s': 90,
+    '1080p_5s': 32, '1080p_10s': 40, '1080p_15s': 48, '1080p_30s': 80, '1080p_60s': 130,
+    '4k_5s': 80, '4k_10s': 100, '4k_15s': 120, '4k_30s': 200, '4k_60s': 320,
   },
   'seedance-2.5-pro': {
     '1080p_15s': 72,
@@ -42,7 +40,19 @@ export function estimateVideoCredits(model: string, duration: number, resolution
   const costs = CREDIT_COSTS[model];
   if (!costs) return 50; // default
   if (costs[key]) return costs[key];
-  // Interpolate for non-standard durations
+  if (model === 'seedance-2.5') {
+    const tiers = [5, 10, 15, 30, 60];
+    if (costs[`${resolution}_5s`] === undefined) return 48;
+    const upperIndex = tiers.findIndex(tier => duration < tier);
+    if (upperIndex > 0) {
+      const lower = tiers[upperIndex - 1];
+      const upper = tiers[upperIndex];
+      const lowerCost = costs[`${resolution}_${lower}s`];
+      const upperCost = costs[`${resolution}_${upper}s`];
+      return Math.round(lowerCost + (upperCost - lowerCost) * (duration - lower) / (upper - lower));
+    }
+  }
+  // Scale from the 15-second price where no enclosing tiers are defined.
   const baseKey = `${resolution}_15s`;
   const baseCost = costs[baseKey] || 48;
   return Math.round(baseCost * (duration / 15));

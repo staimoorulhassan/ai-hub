@@ -1,20 +1,24 @@
 // ============================================================
-// Quantum AI Hub — End-to-End Verification Script
-// Proves all real flows work (no mocked pass-throughs)
+// Quantum AI Hub — Local Simulation and Fixture Verification
+// Exercises simulated adapters and local fixtures; deployed services and controls require separate verification.
 // ============================================================
 // Run: npx tsx scripts/verify-e2e.ts
 // ============================================================
 
 import { useHubStore } from '../src/store';
 import { estimateVideoCredits, preflightCheck, creditsToUSD, formatUSD } from '../src/services/creditLedger';
-import { calculateSeedanceCredits, enforceTaskCap } from '../src/services/seedanceAdapter';
+import { calculateSeedanceCredits, enforceTaskCap, SeedanceAdapter } from '../src/services/seedanceAdapter';
 import { createRouterAdapter, KRouterAdapter, CCSwitchAdapter } from '../src/services/routerAdapter';
-import { generateCSVReport, generatePDFReport } from '../src/services/auditExport';
+import { generateCSVReport, generatePrintableHTML } from '../src/services/auditExport';
 
 // --- Test Runner ---
 let passed = 0;
 let failed = 0;
 const results: string[] = [];
+
+function markFailure() {
+  process.exitCode = 1;
+}
 
 function assert(condition: boolean, testName: string, details?: string) {
   if (condition) {
@@ -22,6 +26,7 @@ function assert(condition: boolean, testName: string, details?: string) {
     results.push(`  ✅ PASS: ${testName}`);
   } else {
     failed++;
+    markFailure();
     results.push(`  ❌ FAIL: ${testName}${details ? ` — ${details}` : ''}`);
   }
 }
@@ -119,6 +124,21 @@ async function testSeedanceTaskCap() {
   const creditsFor480p5s = calculateSeedanceCredits('480p', 5);
   assert(creditsFor480p5s === 12, '480p/5s = 12 credits');
   
+  const seedance = new SeedanceAdapter();
+  for (const [duration, expected] of [[5, 32], [15, 48], [20, 59], [30, 80], [60, 130]]) {
+    const estimated = estimateVideoCredits('seedance-2.5', duration, '1080p');
+    const accepted = await seedance.submitVideo({
+      prompt: 'Local pricing fixture',
+      duration,
+      resolution: '1080p',
+      aspect_ratio: '9:16',
+      mode: 'text-to-video',
+      idempotency_key: `pricing-${duration}`,
+    });
+    assert(estimated === expected && accepted.credits_reserved === expected,
+      `1080p/${duration}s: preflight estimation and submission both cost ${expected} credits`);
+  }
+
   // 2.2 Task cap enforcement — Reel 1 (should succeed)
   const check1 = enforceTaskCap(
     { total: 100, used: 0, reserved: 0 },
@@ -214,15 +234,15 @@ async function testAuditExport() {
   assert(csv.includes('anthropic'), 'CSV includes Anthropic provider data');
   assert(csv.includes('seedance'), 'CSV includes Seedance provider data');
   
-  // 3.4 PDF export generation
-  const pdf = generatePDFReport(report);
-  assert(pdf.includes('Quantum AI Hub'), 'PDF contains title');
-  assert(pdf.includes('Spend by Provider'), 'PDF contains spend section');
-  assert(pdf.includes('Subscription'), 'PDF contains subscription section');
-  assert(pdf.includes('Cost per Deliverable'), 'PDF contains deliverable section');
-  assert(pdf.includes('Error'), 'PDF contains error analysis');
-  assert(pdf.includes('Security'), 'PDF contains security section');
-  assert(pdf.includes('immutable'), 'PDF mentions immutability');
+  // 3.4 Printable HTML generation
+  const html = generatePrintableHTML(report);
+  assert(html.includes('Quantum AI Hub'), 'Printable HTML contains title');
+  assert(html.includes('Spend by Provider'), 'Printable HTML contains spend section');
+  assert(html.includes('Subscription'), 'Printable HTML contains subscription section');
+  assert(html.includes('Cost per Deliverable'), 'Printable HTML contains deliverable section');
+  assert(html.includes('Error'), 'Printable HTML contains error analysis');
+  assert(html.includes('Security'), 'Printable HTML contains security section');
+  assert(html.includes('immutable'), 'Printable HTML mentions immutability');
   
   // 3.5 Seedance cost-per-reel in report
   const videoDeliverable = report.costPerDeliverable.find(d => d.deliverableType.includes('Reel'));
@@ -331,7 +351,7 @@ async function testRBAC() {
 // ============================================================
 async function runAllTests() {
   console.log('╔══════════════════════════════════════════════════════════╗');
-  console.log('║   Quantum AI Hub — E2E Verification Suite              ║');
+  console.log('║   Quantum AI Hub — Local Simulation and Fixture Checks ║');
   console.log('║   Quantum Horizons Pvt Ltd — January 2026              ║');
   console.log('╚══════════════════════════════════════════════════════════╝');
   
@@ -349,10 +369,13 @@ async function runAllTests() {
   console.log(`\n  Total: ${passed + failed} | Passed: ${passed} | Failed: ${failed}`);
   
   if (failed === 0) {
-    console.log('\n  🎉 ALL TESTS PASSED — Quantum AI Hub is production-ready!\n');
+    console.log('\n  🎉 All local simulation and fixture checks passed.\n');
   } else {
     console.log(`\n  ⚠️  ${failed} test(s) failed. Review above for details.\n`);
   }
 }
 
-runAllTests().catch(console.error);
+runAllTests().catch(error => {
+  markFailure();
+  console.error(error);
+});
