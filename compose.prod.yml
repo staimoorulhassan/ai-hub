@@ -1,0 +1,73 @@
+# QH AI Studio — production compose for the Contabo VPS.
+# Public entry is the existing Docker Caddy container on network `web`.
+# Nothing publishes host ports; Caddy reaches qh-studio-app:8000 directly.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qh-studio-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      QH_HOST: 0.0.0.0
+      FORWARDED_ALLOW_IPS: "*"
+    command: ["sh", "-c", "alembic upgrade head && exec python -m qh_studio.app"]
+    volumes:
+      - assets:/var/lib/qh-studio/assets
+    networks:
+      - web
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qh-studio-worker
+    restart: unless-stopped
+    command: ["python", "-m", "qh_studio.worker"]
+    env_file:
+      - .env
+    volumes:
+      - assets:/var/lib/qh-studio/assets
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-qh_studio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-qh_studio}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qh_studio} -d ${POSTGRES_DB:-qh_studio}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  pgdata:
+  assets:
+networks:
+  web:
+    external: true
+  internal:
+    internal: true

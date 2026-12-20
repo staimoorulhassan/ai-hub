@@ -64,7 +64,7 @@ def create_app(settings=None):
     app = FastAPI(title="QH AI Studio", version="0.1.0", lifespan=lifespan)
     app.state.db = database
     app.state.settings = settings
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
 
     @app.middleware("http")
     async def request_context(request, call_next):
@@ -152,7 +152,7 @@ def main():
     import uvicorn
 
     settings = Settings.from_env()
-    uvicorn.run(create_app(settings), host=settings.host, port=8000, proxy_headers=False)
+    uvicorn.run(create_app(settings), host=settings.host, port=8000)
 
 
 if __name__ == "__main__":
