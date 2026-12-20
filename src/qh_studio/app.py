@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from qh_studio.api import allocations, jobs, operations, reporting, reviews, tools
+from qh_studio.api import allocations, jobs, operations, reporting, reviews, tools, workspace
 from qh_studio.api.catalog import router as catalog_router
 from qh_studio.catalog import service as catalog
 from qh_studio.config import Settings
@@ -107,14 +107,15 @@ def create_app(settings=None):
 
     templates = Jinja2Templates(directory=Path(__file__).with_name("templates"))
 
-    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
     def studio(request: Request):
         return templates.TemplateResponse(request, "studio.html")
 
     @app.post("/v1/mock/login")
     def login(payload: Credentials, response: Response, connection=Depends(transaction, scope="function")):
-        token = identity.login(connection, payload.username, payload.password, settings.fixture_password)
-        response.set_cookie("studio_session", token, httponly=True, samesite="strict", max_age=28800)
+        fallback = None if settings.public_deploy else settings.fixture_password
+        token = identity.login(connection, payload.username, payload.password, fallback)
+        response.set_cookie("studio_session", token, secure=settings.public_deploy, httponly=True, samesite="strict", max_age=28800)
         return {"username": payload.username, "mode": "mock"}
 
     @app.get("/v1/me")
@@ -145,6 +146,7 @@ def create_app(settings=None):
     reporting.router(app, current_actor, transaction)
     reviews.router(app, current_actor, transaction)
     tools.router(app, current_actor, transaction)
+    workspace.router(app, current_actor, transaction, session_cookie)
     return app
 
 
