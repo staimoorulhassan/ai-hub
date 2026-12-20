@@ -1,5 +1,17 @@
 # Mock Studio operations
 
+## Individual accounts
+
+For a fresh public deployment, wait for the API to seed accounts. From a private root shell, use a new file with restrictive permissions and prevent accidental overwrites.
+
+```sh
+umask 077
+set -C
+docker exec qh-studio-app python -m qh_studio.provision > /root/qh-studio-accounts.txt
+```
+
+Provisioning skips existing individual credentials and revokes sessions for newly provisioned users. Only share each user's own initial password privately. Change it under **Account**. The initial file does not track later changes. Retire the file after handoff. The public API ignores the shared fixture password for authentication.
+
 Run the API and worker with the same database and private asset settings. The API binds to loopback. The worker polls PostgreSQL and never calls a paid provider. If the database becomes unavailable, stop accepting new work and restore database access before restarting the worker.
 
 ## Backup and restore
