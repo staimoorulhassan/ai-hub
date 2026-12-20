@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QH AI Studio</title>
+  <style>
+    :root { color-scheme: light; font: 1rem/1.55 system-ui, sans-serif; color: #172b2a; background: #f4f7f4; }
+    body { margin: 0; }
+    header { background: #143431; color: #fff; padding: 1rem max(1rem, calc((100% - 54rem) / 2)); }
+    header p { margin: 0; }
+    main { max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: clamp(1.9rem, 6vw, 3rem); line-height: 1.15; }
+    section { background: white; border: 1px solid #a8b7b0; border-radius: .65rem; padding: clamp(1rem, 4vw, 2rem); margin: 1rem 0; }
+    h2 { margin-top: 0; }
+    label { display: block; font-weight: 600; margin-top: .85rem; }
+    input, select, textarea, button { font: inherit; padding: .55rem .7rem; border: 1px solid #586b64; border-radius: .35rem; }
+    input, select, textarea { width: 100%; box-sizing: border-box; background: #fff; color: inherit; }
+    textarea { resize: vertical; }
+    button { margin-top: 1rem; background: #12634d; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    :focus-visible { outline: 3px solid #2c59bb; outline-offset: 3px; }
+    a { color: #064c85; }
+    [role=status] { min-height: 1.55em; }
+  </style>
+</head>
+<body>
+<header><p>Quantum Horizons · Mock workspace</p></header>
+<main>
+  <h1>AI Studio</h1>
+  <section id="login-panel" aria-labelledby="login-title">
+    <h2 id="login-title">Sign in</h2>
+    <form id="login" method="post" action="/v1/mock/login">
+      <label for="username">Fixture username</label>
+      <input id="username" name="username" autocomplete="username" required>
+      <label for="password">Fixture password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+  <section id="studio-panel" aria-labelledby="generation-title" hidden>
+    <h2 id="generation-title">Generate an output</h2>
+    <p id="actor"></p>
+    <form id="generation" method="post" action="/v1/jobs">
+      <label for="task">Assigned task</label>
+      <select id="task" required></select>
+      <p id="balance" aria-live="polite"></p>
+      <label for="model">Model</label>
+      <select id="model" required></select>
+      <label for="input-class">Input classification</label>
+      <select id="input-class"><option value="synthetic">Synthetic</option><option value="public">Public</option></select>
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt" rows="5" maxlength="10000" required aria-describedby="prompt-policy"></textarea>
+      <p id="prompt-policy">Enter public or synthetic content only.</p>
+      <button id="generate-button" type="submit">Generate</button>
+    </form>
+    <p><a id="download" hidden>Download output</a></p>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const status = message => { byId("status").textContent = message; };
+  const taskControl = byId("task");
+  const modelControl = byId("model");
+  let tasks = [];
+  let models = [];
+  let running = false;
+
+  async function api(path, body, headers = {}) {
+    const response = await fetch("/v1" + path, body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Request failed");
+    return result;
+  }
+
+  async function updateTask() {
+    const selectedId = taskControl.value;
+    const selected = tasks.find(task => task.id === selectedId);
+    const options = models.filter(model => model.selectable && selected?.models.includes(model.id))
+      .map(model => new Option(model.id + " · " + model.price + " " + model.currency + "/" + model.unit, model.id));
+    modelControl.replaceChildren(...options);
+    byId("generate-button").disabled = running || options.length === 0;
+    const balances = selected ? await api("/tasks/" + encodeURIComponent(selectedId) + "/balances") : [];
+    if (selectedId !== taskControl.value) return;
+    const total = balances.reduce((sum, balance) => sum + balance.available, 0);
+    byId("balance").textContent = selected ? total + " approved attempts available" : "No assigned tasks";
+  }
+
+  async function load(actor) {
+    const [assigned, catalog] = await Promise.all([api("/tasks"), api("/models")]);
+    tasks = assigned.filter(task => task.active && task.assignees.includes(actor.id));
+    models = catalog;
+    taskControl.replaceChildren(...tasks.map(task => new Option(task.title, task.id)));
+    byId("actor").textContent = "Signed in as " + actor.id;
+    byId("login-panel").hidden = true;
+    byId("studio-panel").hidden = false;
+    await updateTask();
+  }
+
+  byId("login").addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      await api("/mock/login", Object.fromEntries(new FormData(event.currentTarget)));
+      byId("password").value = "";
+      await load(await api("/me"));
+      taskControl.focus();
+      status("Signed in");
+    } catch (error) { status(error.message); }
+  });
+
+  taskControl.addEventListener("change", () => updateTask().catch(error => status(error.message)));
+  byId("generation").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (running) return;
+    running = true;
+    byId("generate-button").disabled = true;
+    byId("download").hidden = true;
+    try {
+      let job = await api("/jobs", {
+        task_id: taskControl.value, model_id: modelControl.value,
+        prompt: byId("prompt").value, input_class: byId("input-class").value, parameters: {},
+      }, { "Idempotency-Key": crypto.randomUUID() });
+      while (["queued", "dispatching", "submitted"].includes(job.state)) {
+        status("Job " + job.state);
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        job = await api("/jobs/" + encodeURIComponent(job.id));
+      }
+      status("Job " + job.state + ". Billing " + job.billing + ".");
+      if (job.asset_id) {
+        byId("download").href = "/v1/assets/" + encodeURIComponent(job.asset_id) + "/download";
+        byId("download").hidden = false;
+      }
+    } catch (error) {
+      status(error.message);
+    } finally {
+      running = false;
+      updateTask().catch(error => status(error.message));
+    }
+  });
+  api("/me").then(load).catch(() => {});
+</script>
+</body>
+</html>

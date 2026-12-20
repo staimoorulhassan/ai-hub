@@ -1,0 +1,45 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# AutoClaw: keep plans tracked, keep runtime state out
+# Everything under .autoclaw/ is local runtime state, caches, tokens or secrets
+# unless it is let back in below.
+.autoclaw/*
+
+# Tracked: specs.
+!.autoclaw/specs/
+
+# Tracked: orchestrator manifests and sprint YAML. Nothing else in orchestrator/.
+!.autoclaw/orchestrator/
+.autoclaw/orchestrator/*
+!.autoclaw/orchestrator/manifests/
+!.autoclaw/orchestrator/sprints/
+.autoclaw/orchestrator/sprints/*
+!.autoclaw/orchestrator/sprints/*.yaml
+!.autoclaw/orchestrator/sprints/*.yml
+
+# Volatile, never tracked (repeated so no later "!" rule re-includes them):
+# claims, inboxes, heartbeats, beacons, the WIP gate and the board projection.
+.autoclaw/orchestrator/comms/**
+.autoclaw/orchestrator/board.*
+.autoclaw/orchestrator/state.json
+**/heartbeats/
+**/beacons/
+**/_wip/
+
+# Local Studio runtime
+.env
+.env.*
+!.env.example
+.uv-cache/
+.pytest_cache/
+venv/
+private-assets/

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Doraemon: Kiro is working",
+      "description": "Tells the Doraemon mascot that Kiro is about to use a tool, and resets the quiet-period timer that decides when Doraemon suspects Kiro is waiting on you.",
+      "trigger": "PreToolUse",
+      "action": {
+        "type": "command",
+        "command": "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force .kiro/doraemon | Out-Null; Set-Content -NoNewline -Path .kiro/doraemon/agent-state.json -Value '{\"state\":\"working\",\"message\":\"Kiro is working on it~\"}'\""
+      },
+      "enabled": true
+    }
+  ]
+}

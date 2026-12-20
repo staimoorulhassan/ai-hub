@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "autoclaw_version": "3.11.1",
+  "written_at": "2026-12-19T23:53:41.542Z",
+  "files": {
+    "autobuild.md": "41eaaa59c745863c952bd1c490fba76e0d54c7f8ddd99a358354fd2680d6eef5",
+    "cross-agent.md": "48aa0c56353fa7ddf6fb2228a4891817f625669be5fd059e090844214f2df0f4",
+    "doc-writer.md": "9b592f858f77579466b87183d8ab282672697f118cccde32c3b2a01077ed1fbb",
+    "intelligence.md": "7b3ea87dd5592c0ef79789db500c1177f6721d491e5d31a3f43415748eeac0c2",
+    "kdream.md": "00203bab02a64f951422487b910ed375ba119ad70de115ec48d76f5ccc2b4248",
+    "mateam.md": "d462c95cabe5c2819823c7ac5d89a62f4268e9ff1e67b1f7490144a72d479ddc",
+    "orchestrate.md": "81ccc947ea27089d5126fb8c38f5bed05fd1627ad47491e2014a5326c270e7f9",
+    "runner.ts": "ef7d42ee6bf266b6225c54312b9e94666c7146ae726b95219a5f7e697fbbf1c7",
+    "security-auditor.md": "7952a470cbc0e216c1d67115d518824bbabac661017fb468d543288c80ca1116"
+  }
+}
