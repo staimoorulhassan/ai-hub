@@ -1,148 +1,212 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>QH AI Studio</title>
-  <style>
-    :root { color-scheme: light; font: 1rem/1.55 system-ui, sans-serif; color: #172b2a; background: #f4f7f4; }
-    body { margin: 0; }
-    header { background: #143431; color: #fff; padding: 1rem max(1rem, calc((100% - 54rem) / 2)); }
-    header p { margin: 0; }
-    main { max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: clamp(1.9rem, 6vw, 3rem); line-height: 1.15; }
-    section { background: white; border: 1px solid #a8b7b0; border-radius: .65rem; padding: clamp(1rem, 4vw, 2rem); margin: 1rem 0; }
-    h2 { margin-top: 0; }
-    label { display: block; font-weight: 600; margin-top: .85rem; }
-    input, select, textarea, button { font: inherit; padding: .55rem .7rem; border: 1px solid #586b64; border-radius: .35rem; }
-    input, select, textarea { width: 100%; box-sizing: border-box; background: #fff; color: inherit; }
-    textarea { resize: vertical; }
-    button { margin-top: 1rem; background: #12634d; color: #fff; cursor: pointer; }
-    button:disabled { opacity: .65; cursor: wait; }
-    :focus-visible { outline: 3px solid #2c59bb; outline-offset: 3px; }
-    a { color: #064c85; }
-    [role=status] { min-height: 1.55em; }
-  </style>
-</head>
-<body>
-<header><p>Quantum Horizons · Mock workspace</p></header>
-<main>
-  <h1>AI Studio</h1>
-  <section id="login-panel" aria-labelledby="login-title">
-    <h2 id="login-title">Sign in</h2>
-    <form id="login" method="post" action="/v1/mock/login">
-      <label for="username">Fixture username</label>
-      <input id="username" name="username" autocomplete="username" required>
-      <label for="password">Fixture password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Sign in</button>
-    </form>
-  </section>
-  <section id="studio-panel" aria-labelledby="generation-title" hidden>
-    <h2 id="generation-title">Generate an output</h2>
-    <p id="actor"></p>
-    <form id="generation" method="post" action="/v1/jobs">
-      <label for="task">Assigned task</label>
-      <select id="task" required></select>
-      <p id="balance" aria-live="polite"></p>
-      <label for="model">Model</label>
-      <select id="model" required></select>
-      <label for="input-class">Input classification</label>
-      <select id="input-class"><option value="synthetic">Synthetic</option><option value="public">Public</option></select>
-      <label for="prompt">Prompt</label>
-      <textarea id="prompt" rows="5" maxlength="10000" required aria-describedby="prompt-policy"></textarea>
-      <p id="prompt-policy">Enter public or synthetic content only.</p>
-      <button id="generate-button" type="submit">Generate</button>
-    </form>
-    <p><a id="download" hidden>Download output</a></p>
-  </section>
-  <p id="status" role="status"></p>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QH AI Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#182d3c;font:15px/1.55 system-ui,sans-serif}
+header{background:#102b3e;color:white}header>div,main{max-width:1140px;margin:auto;padding:20px 5%}
+header>div,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+strong{font-size:18px;letter-spacing:-.5px}header strong{margin-right:auto}
+small,.tag{font-size:13px;color:#526778}.tag{background:#dff4ee;color:#125f55;padding:4px 10px;border-radius:6px}
+h1,h2,p{margin:0 0 14px}h1{letter-spacing:-1px;font-size:clamp(25px,4vw,36px)}h2{font-size:19px}
+section,details{background:white;border:1px solid #dbe3e9;border-radius:14px;padding:22px;margin:16px 0}
+summary{cursor:pointer;font-weight:650}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px}
+button,input,select,textarea,a{font:inherit;border-radius:8px;padding:10px 14px;max-width:100%}
+input,select,textarea{width:100%;border:1px solid #9fb1bd;background:white;color:inherit;margin:5px 0 12px}
+label{display:block;font-weight:550}button,a{background:#10695e;color:white;border:none;font-weight:600;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.5;cursor:default}button:hover,a:hover{filter:brightness(.92)}
+nav button,.light{background:#e4ebef;color:#193849}nav button.active{background:#173e55;color:white}
+.row{padding:13px 0;border-top:1px solid #e6ecef;overflow-wrap:anywhere}.row>span:first-child{flex:1;min-width:140px}
+#notice:not(:empty){position:sticky;top:5px;background:#ffedc6;color:#633904;padding:12px;border-radius:8px;z-index:2}
+#login{max-width:430px;margin:8vh auto}#login button{width:100%}form{margin-top:15px}
+[hidden]{display:none!important}small{display:block}nav{margin-bottom:20px}
+</style>
+<header><div><strong>Quantum Horizons / AI Studio</strong><span class="tag">Mock workspace</span><span id="actor"></span><button class="light" id="logout" hidden>Sign out</button></div></header>
+<main><div id="notice" role="status"></div>
+<section id="login" hidden><h1>Sign in</h1><p>Use your individual Studio account.</p>
+<form id="signin"><label>Username<input name="username" id="username" autocomplete="username" required></label>
+<label>Password<input type="password" name="password" id="password" autocomplete="current-password" required></label><button>Sign in</button></form></section>
+<div id="desk" hidden><h1 id="title"></h1><nav id="nav"></nav><div id="page"></div></div>
 </main>
 <script>
-  const byId = id => document.getElementById(id);
-  const status = message => { byId("status").textContent = message; };
-  const taskControl = byId("task");
-  const modelControl = byId("model");
-  let tasks = [];
-  let models = [];
-  let running = false;
-
-  async function api(path, body, headers = {}) {
-    const response = await fetch("/v1" + path, body === undefined ? {} : {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(body),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Request failed");
-    return result;
+const $=id=>document.getElementById(id), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const statusMsg=x=>$('notice').textContent=x
+const date=x=>new Date(x).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})+' PKT'
+const option=(id,label=id)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>'
+const row=(label,detail='',actions='')=>'<div class="row"><span>'+esc(label)+'<small>'+esc(detail)+'</small></span>'+actions+'</div>'
+const card=(title,body)=>'<section><h2>'+esc(title)+'</h2>'+(body||'<small>No records yet.</small>')+'</section>'
+const button=(text,action,id='')=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>'
+const link=id=>'<a href="/v1/assets/'+encodeURIComponent(id)+'/download">Download</a>'
+const names={head:'Administration',employee:'Employee studio',manager:'Team manager',reviewer:'Review queue',finance:'Finance',procurement:'Procurement'}
+const pages={head:['Overview','Approvals','People','Tasks','Activity','Finance','Audit'],manager:['Tasks','Credits','Activity'],employee:['Generate','Credits','Activity'],reviewer:['Reviews'],finance:['Finance'],procurement:['Providers']}
+let me,tasks,models,work,approvals,users,balances,tab,health,selected='',busy=false
+const taskName=id=>tasks.find(t=>t.id===id)?.title||id
+async function api(path,data,method=data?'POST':'GET'){
+ const headers={'Content-Type':'application/json'}
+ if(path==='/jobs')headers['Idempotency-Key']=crypto.randomUUID()
+ const r=await fetch('/v1'+path,{method,headers,body:data?JSON.stringify(data):undefined})
+ const out=await r.json()
+ if(!r.ok){
+  if(r.status===401){$('desk').hidden=true;$('login').hidden=false;$('logout').hidden=true;$('actor').textContent=''}
+  throw Error(out.message||'Request failed')
+ }
+ return out
+}
+async function run(fn){
+ if(busy)return
+ busy=true;statusMsg('')
+ try{await fn()}catch(e){statusMsg(e.message)}finally{busy=false}
+}
+$('signin').onsubmit=e=>{e.preventDefault();run(async()=>{
+ await api('/mock/login',Object.fromEntries(new FormData(e.target)));e.target.reset();await start()
+})}
+$('logout').onclick=async()=>{try{await api('/logout',{});location.reload()}catch(e){statusMsg(e.message)}}
+async function start(){
+ me=await api('/me');tab=pages[me.role][0]
+ $('login').hidden=true;$('desk').hidden=false;$('logout').hidden=false
+ $('actor').textContent=me.id;$('title').textContent=names[me.role]
+ await refresh()
+}
+async function refresh(){
+ const head=me.role==='head'
+ ;[tasks,models,work,approvals,users,health]=await Promise.all([api('/tasks'),api('/models'),api('/workspace'),api('/approvals'),head?api('/users'):[],head?api('/health'):{}])
+ balances=Object.fromEntries(await Promise.all(tasks.map(async t=>[t.id,await api('/tasks/'+t.id+'/balances')])))
+ $('nav').innerHTML=[...pages[me.role],'Account','Refresh'].map(p=>'<button data-tab="'+p+'" class="'+(p===tab?'active':'')+'">'+p+'</button>').join('')
+ const page=$('page')
+ if(tab==='Overview'){
+  page.innerHTML='<div class="grid">'+card('Active accounts',String(users.filter(u=>u.active).length))+card('Pending approvals',String(approvals.filter(a=>a.state==='pending'&&Date.parse(a.expires_at)>Date.now()).length))+card('Jobs',String(work.history.length))+'</div>'+
+  card('Service status',Object.entries(health).map(([k,v])=>row(k,v)).join(''))+
+  card('Model catalog',models.map(m=>row(m.id,m.modality+' · '+(m.selectable?'Available':'Unavailable')+' · '+m.price+' '+m.currency+' per simulated attempt')).join(''))
+ }else if(tab==='People'){
+  page.innerHTML=card('Accounts',users.map(u=>row(u.id,u.role+' · '+u.projects.join(', ')+' · '+(u.active?'Active':'Disabled'),u.id===me.id?'':button(u.active?'Disable':'Enable','toggle',u.id)+button('Reset password','reset',u.id))).join(''))+
+  card('New account','<form id="create"><div class="grid"><label>Username<input name="username" pattern="[a-z][a-z0-9_\\-]{2,49}" required></label><label>Role<select name="role">'+Object.keys(names).filter(r=>r!=='head').map(r=>option(r)).join('')+'</select></label><label>Project<input name="project" value="studio" required></label></div>'+passwordField+'<button>Create account</button></form>')
+ }else if(tab==='Tasks')renderTasks()
+ else if(tab==='Generate')renderGenerate()
+ else if(tab==='Credits'||tab==='Approvals')renderCredits()
+ else if(tab==='Activity'||tab==='Reviews')renderHistory()
+ else if(tab==='Account')page.innerHTML=card('Change password','<form id="change"><label>Current password<input type="password" name="current" autocomplete="current-password" required></label>'+passwordField+'<button>Change password and sign out</button></form>')
+ else if(tab==='Audit')page.innerHTML=card('Recent events',(await api('/audit')).reverse().slice(0,100).map(a=>row(a.actor+' · '+a.action,date(a.time)+' · '+a.outcome)).join(''))
+ else if(tab==='Finance'){
+  const f=await api('/reports/finance')
+  page.innerHTML=card('Simulated spending',row('Pending billing',f.unknown_jobs)+Object.entries(f.currencies).map(([c,v])=>row(c,'Usage '+v.observed+' · Invoiced '+v.invoiced+' · Difference '+v.variance)).join(''))+
+  card('Ledger',(await api('/ledger')).reverse().map(l=>row(l.type,l.amount+' attempts · '+l.id)).join(''))
+ }else if(tab==='Providers')page.innerHTML=card('Connections',(await api('/connections')).map(c=>row(c.name||c.id,c.state)).join(''))+card('Subscriptions',(await api('/subscriptions')).map(s=>row(s.vendor,s.plan+' · '+s.renewal_date)).join(''))
+}
+const passwordField='<label>New password · 14 characters minimum<input type="password" name="password" minlength="14" maxlength="256" autocomplete="new-password" required></label>'
+function renderTasks(){
+ const people=work.team.filter(u=>u.role==='employee').flatMap(u=>u.projects.map(p=>option(u.id+'|'+p,u.id+' · '+p))).join('')
+ $('page').innerHTML=card('Project tasks',tasks.map(t=>row(t.title,t.project+' · '+t.assignees.join(', ')+' · '+(t.active?'Active':'Closed'),button('Edit','edit',t.id))).join(''))+
+ card('Assign a task',people?'<form id="assign"><label>Title<input name="title" required maxlength="200"></label><label>Employee and project<select name="person">'+people+'</select></label><label>Reviewer<select name="reviewer"></select></label><label>Allowed models<select name="models" multiple required>'+models.filter(m=>m.selectable).map(m=>'<option selected value="'+esc(m.id)+'">'+esc(m.id)+'</option>').join('')+'</select></label><button>Assign task</button></form>':'Create an employee first.')
+ const form=$('assign')
+ if(form){
+  form.person.onchange=()=>{form.reviewer.innerHTML=option('','No reviewer')+work.team.filter(u=>u.role==='reviewer'&&u.projects.includes(form.person.value.split('|')[1])).map(u=>option(u.id)).join('')}
+  form.person.onchange()
+ }
+}
+function renderGenerate(){
+ const available=tasks.filter(t=>t.active&&t.assignees.includes(me.id)&&(!t.deadline||Date.parse(t.deadline)>Date.now()))
+ $('page').innerHTML=card('Generate an output',available.length?
+ '<p>Demo models produce sample files. Use public or synthetic content only.</p><form id="generation"><div class="grid"><label>Assigned task<select id="task">'+available.map(t=>option(t.id,t.title)).join('')+'</select></label><label>Model<select required id="model"></select></label></div><p id="balance"></p><label>Prompt<textarea id="prompt" required maxlength="10000" rows="5"></textarea></label><button id="generate-button">Generate</button></form>':'No active assignment. Ask your manager for a task.')
+ if(!available.length)return
+ if(available.some(t=>t.id===selected))$('task').value=selected
+ $('task').onchange=()=>{
+  selected=$('task').value
+  const t=available.find(t=>t.id===selected)
+  $('model').innerHTML=models.filter(m=>m.selectable&&t.models.includes(m.id)).map(m=>option(m.id)).join('')
+  const credits=balances[selected].reduce((s,b)=>s+b.available,0)
+  $('balance').textContent=credits+' approved attempts available. '+(!credits?'Open Credits to request attempts.':'')+(!$('model').value?' No active model for this task.':'')
+  $('generate-button').disabled=!credits||!$('model').value
+ }
+ $('task').onchange()
+}
+function renderCredits(){
+ let html=''
+ if(me.role==='employee'||me.role==='manager'){
+  const manager=me.role==='manager'
+  const options=tasks.filter(t=>t.active).flatMap(t=>t.assignees.filter(u=>manager||u===me.id).map(u=>option(t.id+'|'+u,t.title+' · '+u))).join('')
+  html=card(manager?'Propose attempts for admin approval':'Request attempts from your manager',options?
+  '<form id="credits"><label>Assignment<select name="assignment">'+options+'</select></label><div class="grid"><label>Attempts<input type="number" name="amount" min="1" max="30" value="5" required></label>'+(manager?'<label>Valid days for a new allocation<input name="days" type="number" min="1" max="365" value="7" required></label>':'')+'</div><button>'+(manager?'Send for approval':'Request attempts')+'</button></form>':'No active assignments.')
+  html+=card('Requests awaiting manager',work.requests.map(r=>row(taskName(r.task),r.user+' · '+r.amount+' attempts',manager?button('Use request','use',r.id):'')).join(''))
+ }
+ html+=card('Credit balances',Object.values(balances).flat().map(b=>row(taskName(b.task)+' · '+b.user,b.available+' of '+b.amount+' available · expires '+date(b.expires_at))).join(''))
+ $('page').innerHTML=html+card('Approval history',approvals.slice().reverse().map(a=>{
+  const expired=Date.parse(a.expires_at)<=Date.now()&&a.state==='pending'
+  const actions=me.role==='head'&&!expired&&a.state==='pending'&&['allocation','extra_credit'].includes(a.type)?button('Approve','approved',a.id)+button('Reject','rejected',a.id):''
+  return row((a.user||a.proposer)+' · '+a.type+' · '+(expired?'expired':a.state),taskName(a.target)+' · '+a.amount+' · '+date(a.expires_at)+' '+(a.reason||''),actions)
+ }).join(''))
+}
+function renderHistory(){
+ const reviews=work.submissions.map(s=>row(taskName(s.task)+' · '+s.author,s.review?s.review.decision+' · '+s.review.reason:'Awaiting review',link(s.asset)+(!s.review&&me.role==='reviewer'?button('Approve','accept',s.id)+button('Request revision','revision',s.id):''))).join('')
+ $('page').innerHTML=(tab==='Reviews'?'':card('Generation history',work.history.map(j=>row(j.model_id+' · '+j.state,taskName(j.task_id)+' · '+j.actor+' · '+date(j.created_at)+' · '+j.billing,j.asset_id?link(j.asset_id)+(me.role==='employee'&&!work.submissions.some(s=>s.asset===j.asset_id)&&tasks.find(t=>t.id===j.task_id)?.reviewers.length?button('Submit for review','submit',j.asset_id):''):'')).join('')))+card('Reviews',reviews)
+}
+$('nav').onclick=e=>{if(e.target.dataset.tab)run(async()=>{
+ if(e.target.dataset.tab!=='Refresh')tab=e.target.dataset.tab
+ await refresh()
+})}
+$('page').onclick=e=>{
+ const {action,id}=e.target.dataset
+ if(!action)return
+ run(async()=>{
+  if(action==='toggle'){
+   const u=users.find(u=>u.id===id)
+   if(!confirm((u.active?'Disable ':'Enable ')+id+'?'))return
+   await api('/users/'+id,{active:!u.active,expected_version:u.version},'PATCH')
+  }else if(action==='reset'){
+   $('page').innerHTML=card('Reset password for '+id,'<form id="reset" data-user="'+esc(id)+'">'+passwordField+'<button>Reset and revoke sessions</button></form>');return
+  }else if(action==='edit'){
+   const t=tasks.find(t=>t.id===id)
+   const people=role=>work.team.filter(u=>u.projects.includes(t.project)&&u.role===role).map(u=>option(u.id)).join('')
+   $('page').innerHTML=card('Edit assignment','<form id="edit" data-task="'+esc(id)+'"><label>Title<input name="title" required></label><label>Employees<select name="assignees" multiple required>'+people('employee')+'</select></label><label>Reviewers<select name="reviewers" multiple>'+people('reviewer')+'</select></label><label>Allowed models<select name="models" multiple required>'+models.map(m=>option(m.id)).join('')+'</select></label><button>Save changes</button></form>')
+   $('edit').elements.title.value=t.title
+   for(const select of $('edit').querySelectorAll('select'))for(const o of select.options)o.selected=t[select.name].includes(o.value)
+   return
+  }else if(action==='use'){
+   const r=work.requests.find(r=>r.id===id)
+   $('credits').assignment.value=r.task+'|'+r.user;$('credits').amount.value=r.amount;$('credits').amount.focus();return
+  }else if(action==='submit')await api('/submissions',{asset_id:id})
+  else{
+   const reason=window.prompt('Reason for this decision')?.trim()
+   if(!reason)return
+   if(['approved','rejected'].includes(action))await api('/approvals/'+id+'/decision',{decision:action,reason,expected_version:approvals.find(a=>a.id===id).version})
+   else await api('/submissions/'+id+'/reviews',{decision:action==='accept'?'approved':'revision_requested',reason})
   }
-
-  async function updateTask() {
-    const selectedId = taskControl.value;
-    const selected = tasks.find(task => task.id === selectedId);
-    const options = models.filter(model => model.selectable && selected?.models.includes(model.id))
-      .map(model => new Option(model.id + " · " + model.price + " " + model.currency + "/" + model.unit, model.id));
-    modelControl.replaceChildren(...options);
-    byId("generate-button").disabled = running || options.length === 0;
-    const balances = selected ? await api("/tasks/" + encodeURIComponent(selectedId) + "/balances") : [];
-    if (selectedId !== taskControl.value) return;
-    const total = balances.reduce((sum, balance) => sum + balance.available, 0);
-    byId("balance").textContent = selected ? total + " approved attempts available" : "No assigned tasks";
+  await refresh();statusMsg('Saved.')
+ })
+}
+$('page').onsubmit=e=>{
+ e.preventDefault()
+ const f=e.target, data=new FormData(f), d=Object.fromEntries(data)
+ run(async()=>{
+  let message='Saved.'
+  if(f.id==='change'||f.id==='reset'){
+   await api('/users/'+(f.dataset.user||me.id)+'/password',d)
+   if(f.id==='change'){location.reload();return}
+  }else if(f.id==='create')await api('/users',d)
+  else if(f.id==='edit'){
+   const t=tasks.find(t=>t.id===f.dataset.task)
+   await api('/task-sync',{...t.source,source_version:t.source_version+1,title:d.title,assignees:data.getAll('assignees'),reviewers:data.getAll('reviewers'),models:data.getAll('models')})
+  }else if(f.id==='assign'){
+   const [user,project]=d.person.split('|')
+   await api('/task-sync',{title:d.title,project,source_id:'studio:'+crypto.randomUUID(),source_version:1,assignees:[user],reviewers:d.reviewer?[d.reviewer]:[],models:data.getAll('models')})
+  }else if(f.id==='credits'){
+   const [task,user]=d.assignment.split('|'),amount=Number(d.amount)
+   if(me.role==='employee')await api('/tasks/'+task+'/credit-requests',{amount})
+   else{
+    const active=balances[task].find(b=>b.user===user&&Date.parse(b.expires_at)>Date.now())
+    await api('/tasks/'+task+(active?'/extra-credit-requests':'/allocation-proposals'),{user,amount,expires_at:active?.expires_at||new Date(Date.now()+Number(d.days)*86400000).toISOString()})
+   }
+   message='Request sent.'
+  }else if(f.id==='generation'){
+   statusMsg('Generating…')
+   let job=await api('/jobs',{task_id:$('task').value,model_id:$('model').value,prompt:$('prompt').value,input_class:'synthetic',parameters:{}})
+   for(let i=0;i<20&&['queued','dispatching','submitted'].includes(job.state);i++){
+    await new Promise(resolve=>setTimeout(resolve,1000));job=await api('/jobs/'+job.id)
+   }
+   tab='Activity';message='Job '+job.state+'. Billing '+job.billing+'.'
   }
-
-  async function load(actor) {
-    const [assigned, catalog] = await Promise.all([api("/tasks"), api("/models")]);
-    tasks = assigned.filter(task => task.active && task.assignees.includes(actor.id));
-    models = catalog;
-    taskControl.replaceChildren(...tasks.map(task => new Option(task.title, task.id)));
-    byId("actor").textContent = "Signed in as " + actor.id;
-    byId("login-panel").hidden = true;
-    byId("studio-panel").hidden = false;
-    await updateTask();
-  }
-
-  byId("login").addEventListener("submit", async event => {
-    event.preventDefault();
-    try {
-      await api("/mock/login", Object.fromEntries(new FormData(event.currentTarget)));
-      byId("password").value = "";
-      await load(await api("/me"));
-      taskControl.focus();
-      status("Signed in");
-    } catch (error) { status(error.message); }
-  });
-
-  taskControl.addEventListener("change", () => updateTask().catch(error => status(error.message)));
-  byId("generation").addEventListener("submit", async event => {
-    event.preventDefault();
-    if (running) return;
-    running = true;
-    byId("generate-button").disabled = true;
-    byId("download").hidden = true;
-    try {
-      let job = await api("/jobs", {
-        task_id: taskControl.value, model_id: modelControl.value,
-        prompt: byId("prompt").value, input_class: byId("input-class").value, parameters: {},
-      }, { "Idempotency-Key": crypto.randomUUID() });
-      while (["queued", "dispatching", "submitted"].includes(job.state)) {
-        status("Job " + job.state);
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        job = await api("/jobs/" + encodeURIComponent(job.id));
-      }
-      status("Job " + job.state + ". Billing " + job.billing + ".");
-      if (job.asset_id) {
-        byId("download").href = "/v1/assets/" + encodeURIComponent(job.asset_id) + "/download";
-        byId("download").hidden = false;
-      }
-    } catch (error) {
-      status(error.message);
-    } finally {
-      running = false;
-      updateTask().catch(error => status(error.message));
-    }
-  });
-  api("/me").then(load).catch(() => {});
-</script>
-</body>
-</html>
+  await refresh();statusMsg(message)
+ })
+}
+start().catch(e=>{if($('login').hidden)statusMsg(e.message)})
+</script></html>
