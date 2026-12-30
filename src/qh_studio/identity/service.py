@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from secrets import compare_digest, token_urlsafe
-from hashlib import sha256
+from hashlib import sha256, pbkdf2_hmac
+from secrets import token_hex
 
 from qh_studio.db import add, get, list_records, now, replace
 from qh_studio.errors import require
@@ -27,11 +28,28 @@ def seed(connection):
             }, key=username)
 
 
+def set_password(connection, username, password):
+    salt = token_hex(16)
+    data = {"salt": salt, "digest": pbkdf2_hmac("sha256", password.encode(), salt.encode(), 600000).hex()}
+    if get(connection, "credential", username):
+        replace(connection, "credential", {**data, "id": username})
+    else:
+        add(connection, "credential", data, key=username)
+
+
+def verify(connection, username, password, fallback):
+    credential = get(connection, "credential", username)
+    if credential:
+        digest = pbkdf2_hmac("sha256", password.encode(), credential["salt"].encode(), 600000)
+        return compare_digest(digest.hex(), credential["digest"])
+    return bool(fallback) and compare_digest(password.encode(), fallback.encode())
+
+
 def login(connection, username, password, expected_password):
     user = get(connection, "user", username)
     require(
-        user and user["active"] and compare_digest(password.encode(), expected_password.encode()),
-        401, "invalid_credentials", "Invalid fixture credentials",
+        user and user["active"] and verify(connection, username, password, expected_password),
+        401, "invalid_credentials", "Invalid username or password",
     )
     token = token_urlsafe(32)
     add(connection, "session", {

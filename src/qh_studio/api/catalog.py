@@ -135,7 +135,8 @@ def router(app, current_actor, transaction):
     @routes.get("/approvals")
     def list_approvals(actor=Depends(current_actor, scope="function"), connection=Depends(transaction, scope="function")):
         return [item for item in list_records(connection, "approval")
-                if actor["role"] == "head" or item["proposer"] == actor["id"]]
+                if actor["role"] == "head" or item["proposer"] == actor["id"]
+                or item.get("user") == actor["id"]]
 
     @routes.post("/approvals", status_code=201)
     def procure(payload: ProcurementProposal, actor=Depends(current_actor, scope="function"), connection=Depends(transaction, scope="function")):

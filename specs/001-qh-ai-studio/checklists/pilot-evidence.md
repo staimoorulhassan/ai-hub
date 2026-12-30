@@ -1,6 +1,6 @@
 # Mock prototype and pilot evidence
 
-The unit, PostgreSQL integration, acceptance and OpenAPI contract suite passed 33 tests. The recorded Bandit scan predates the ClamAV adapter.
+The unit, PostgreSQL integration, acceptance and OpenAPI contract suite passed 35 tests. Chrome at 390 pixels completed the request, proposal, approval, sample generation, submission and review workflow locally. All seven deployed accounts authenticated and signed out over HTTPS. Non-head roles received 403 on the user directory. The recorded Bandit scan predates the ClamAV adapter and individual accounts.
 
 | Target | Prototype evidence | Open for pilot |
 | --- | --- | --- |
@@ -36,3 +36,4 @@ All decisions below require owner confirmation before live activation.
 - [ ] Storage, privacy, asset review and backup integrations.
 - [ ] Hosting, incident duties and operational targets.
 - [ ] Existing QH stabilization and integration acceptance evidence.
+

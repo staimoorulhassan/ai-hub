@@ -41,5 +41,8 @@ wheels/
 !.env.example
 .uv-cache/
 .pytest_cache/
+.pytest-tmp/
 venv/
 private-assets/
+cookies.tmp
+deploy-fixpw.txt

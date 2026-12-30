@@ -13,8 +13,16 @@ Keep the PostgreSQL port, API and asset directory private. Shell environment var
 
 For optional antivirus scanning, set `QH_MALWARE_SCANNER` in both processes to the absolute path of the ClamAV `clamscan` executable. Leaving it unset selects the local fixture signature check.
 
-## Fixture identities
+## Studio accounts
 
-Sign in as `employee` for the Studio workflow. Use `manager` to propose attempts and `taimur` to approve them through the API. The employee must have an active approved allocation before generation. The [quickstart](specs/001-qh-ai-studio/quickstart.md) lists the exact endpoints and the [operations guide](docs/studio-operations.md) covers recovery.
+On a public deployment the fixture password cannot sign in. Each user needs an individual password. Open **Account** to change it and sign out all sessions for that user. The administrator can create accounts and reset other users' passwords in **People**. Local fixtures without individual credentials still use the local fixture password.
+
+1. **Employee** opens **Credits**, selects an assignment and requests attempts.
+2. **Manager** opens **Credits**, selects **Use request**, checks the amount and sends it for approval. New allocations use the selected duration. Additional attempts retain the existing expiry. Use **Tasks** to assign work and reviewers.
+3. **taimur** opens **Approvals**, reviews the request and records a reason for the decision.
+4. **Employee** opens **Generate**, selects a model and enters a synthetic prompt. Use **Activity** to download the sample file or submit it for review. Use **Refresh** after another person makes a change.
+5. **Reviewer** opens **Reviews** to download the submission and approve it or request a revision.
+
+Generation uses mock models and simulated billing. The [quickstart](specs/001-qh-ai-studio/quickstart.md) lists API endpoints and the [operations guide](docs/studio-operations.md) covers recovery.
 
 The integration suite downgrades and upgrades the configured test database. Use a database dedicated to these tests. The restore exercise also creates and drops a separately named database and needs a test login with database creation permission.

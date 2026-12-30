@@ -13,6 +13,9 @@ def propose(connection, actor, task, payload, kind):
         **payload.model_dump(mode="json"), "type": kind, "state": "pending", "proposer": actor["id"],
         "target": task["id"], "project": task["project"], "version": 1,
     })
+    request = get(connection, "credit_request", task["id"] + ":" + payload.user)
+    if request and not request.get("proposal"):
+        replace(connection, "credit_request", {**request, "proposal": item["id"]})
     record(connection, actor["id"], f"{kind}.propose", item["id"], project=task["project"])
     return item
 
